@@ -54,6 +54,11 @@ def _action_kind(a: argparse.Action) -> str:
     # ``int`` it built ``-v 3``, which argparse rejects.
     if isinstance(a, argparse._CountAction):
         return "count"
+    # ``store_const`` and ``append_const`` take no value either (``nargs`` is
+    # 0). Rendered as a text field they built ``--flag value``, and argparse
+    # read the value as a stray positional.
+    if a.nargs == 0:
+        return "bool"
     if a.choices:
         return "choice"
     if a.type is None:
@@ -87,6 +92,9 @@ def serialize_action(a: argparse.Action) -> dict[str, Any]:
         "default": _safe_default(a.default),
         "help": (a.help or "").strip(),
         "nargs": a.nargs if isinstance(a.nargs, (str, int)) else None,
+        # ``append`` and ``extend`` take the flag once per value (``--tag a
+        # --tag b``); the page repeats it rather than writing ``--tag 'a b'``.
+        "multiple": isinstance(a, (argparse._AppendAction, argparse._ExtendAction)),
         "metavar": (
             a.metavar
             if isinstance(a.metavar, str)
@@ -113,9 +121,21 @@ def walk_parser(parser: argparse.ArgumentParser) -> dict[str, Any]:
     sub_commands: dict[str, dict[str, Any]] = {}
     for a in parser._actions:
         if isinstance(a, argparse._SubParsersAction):
+            # ``add_parser("checkout", aliases=["co"])`` files the same parser
+            # under every alias in ``choices``: each alias became a second,
+            # identical section of the page. One section per parser, under
+            # the name it was declared with.
+            seen: set[int] = set()
             for name, sub in a.choices.items():
+                if id(sub) in seen:
+                    continue
+                seen.add(id(sub))
                 sub_commands[name] = walk_parser(sub)
         elif isinstance(a, (argparse._HelpAction,)) or a.dest == argparse.SUPPRESS:
+            continue
+        elif a.help == argparse.SUPPRESS:
+            # ``help=argparse.SUPPRESS`` is the author hiding an option. The
+            # page showed it anyway, with "==SUPPRESS==" as its help text.
             continue
         elif getattr(a, "version", None) is not None:
             # ``action="version"``: version banner, not a user input.

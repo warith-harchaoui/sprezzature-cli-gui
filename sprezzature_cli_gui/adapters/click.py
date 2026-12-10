@@ -163,6 +163,8 @@ def _serialize_click_param(param: Any) -> dict[str, Any]:
         # Click uses ``nargs=-1`` for "any number"; argparse uses "*".
         # We surface Click's int directly so the HTML side can decide.
         "nargs": getattr(param, "nargs", None),
+        # ``multiple=True`` takes the flag once per value (``--tag a --tag b``).
+        "multiple": bool(getattr(param, "multiple", False)),
         "metavar": getattr(param, "metavar", None),
     }
 
@@ -200,11 +202,17 @@ def walk_click(cmd: Any, prog: str | None = None) -> dict[str, Any]:
         name: str | None = getattr(param, "name", None)
         if not name or name == "help":
             continue
+        # ``hidden=True`` is the author keeping an option out of ``--help``;
+        # the page published it all the same.
+        if getattr(param, "hidden", False):
+            continue
         actions.append(_serialize_click_param(param))
     # ``Group.commands`` is a dict of sub-commands. Leaf ``Command``
     # objects do not have ``commands``.
     subs: dict[str, Any] = getattr(cmd, "commands", {}) or {}
     for name, sub in subs.items():
+        if getattr(sub, "hidden", False):
+            continue
         sub_commands[name] = walk_click(sub, prog=name)
     return {
         "prog": prog or getattr(cmd, "name", "cli") or "cli",
