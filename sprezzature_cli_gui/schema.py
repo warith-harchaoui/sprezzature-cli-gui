@@ -48,6 +48,81 @@ def _safe_default(default: Any) -> Any:
     return str(default)
 
 
+#: The field kinds the renderer draws.
+KINDS: frozenset[str] = frozenset({"bool", "count", "int", "float", "choice", "file", "text"})
+
+#: How deep sub-commands may nest in a tree received from outside. The
+#: deepest real CLI in the suite's tests nests three levels; past this, a
+#: tree is a recursion bomb, and it used to reach the renderer and answer 500.
+MAX_DEPTH: int = 32
+
+#: How many actions a received tree may hold, all sub-commands counted.
+MAX_ACTIONS: int = 5000
+
+
+def check_tree(tree: Any) -> None:
+    """
+    Refuse a tree the renderer would misread, before it reads it.
+
+    The HTTP surface takes trees from callers it does not know. A tree with
+    ``"flags": "--name"`` (a string, not a list) rendered a field for the
+    flag ``-``, a plausible page that builds a wrong command; a tree nested a
+    few thousand levels deep raised ``RecursionError`` and answered 500.
+
+    Parameters
+    ----------
+    tree : Any
+        What the caller sent as a tree.
+
+    Raises
+    ------
+    ValueError
+        Naming the first place that is not the walker's shape, or the limit
+        crossed (:data:`MAX_DEPTH`, :data:`MAX_ACTIONS`).
+    """
+    budget = [MAX_ACTIONS]
+
+    def node(value: Any, where: str, depth: int) -> None:
+        if depth > MAX_DEPTH:
+            raise ValueError(f"{where}: sub-commands nest deeper than {MAX_DEPTH} levels")
+        if not isinstance(value, dict):
+            raise ValueError(f"{where}: expected an object, got {type(value).__name__}")
+        if not isinstance(value.get("prog"), str) and depth == 0:
+            raise ValueError(f"{where}.prog: expected a string")
+        if not isinstance(value.get("description", ""), str):
+            raise ValueError(f"{where}.description: expected a string")
+        actions = value.get("actions")
+        if not isinstance(actions, list):
+            raise ValueError(f"{where}.actions: expected a list")
+        budget[0] -= len(actions)
+        if budget[0] < 0:
+            raise ValueError(f"the tree holds more than {MAX_ACTIONS} actions")
+        for i, action in enumerate(actions):
+            here = f"{where}.actions[{i}]"
+            if not isinstance(action, dict):
+                raise ValueError(f"{here}: expected an object")
+            if not isinstance(action.get("dest"), str) or not action["dest"]:
+                raise ValueError(f"{here}.dest: expected a non-empty string")
+            for key in ("flags", "off_flags"):
+                flags = action.get(key, [])
+                if flags is None and key == "off_flags":
+                    continue
+                if not isinstance(flags, list) or not all(isinstance(f, str) for f in flags):
+                    raise ValueError(f"{here}.{key}: expected a list of strings")
+            if action.get("kind") not in KINDS:
+                raise ValueError(f"{here}.kind: expected one of {sorted(KINDS)}")
+            choices = action.get("choices")
+            if choices is not None and not isinstance(choices, list):
+                raise ValueError(f"{here}.choices: expected a list or null")
+        subs = value.get("sub_commands", {})
+        if not isinstance(subs, dict):
+            raise ValueError(f"{where}.sub_commands: expected an object")
+        for name, sub in subs.items():
+            node(sub, f"{where}.sub_commands[{name!r}]", depth + 1)
+
+    node(tree, "tree", 0)
+
+
 def walk(obj: Any, *, prog: str | None = None) -> dict[str, Any]:
     """
     Walk a CLI object (argparse, Click or Typer) into the canonical tree.

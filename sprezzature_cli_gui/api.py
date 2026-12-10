@@ -72,8 +72,13 @@ from pydantic import BaseModel, Field
 
 from . import __version__ as _VERSION
 from .renderer import render_html
-from .schema import walk
+from .schema import check_tree, walk
 from .tailwind import TailwindUnavailable
+
+#: The largest page ``/v1/audit`` reads. A generated page is about 20 kB; the
+#: audit runs regular expressions over the whole text, so an unbounded page
+#: is an unbounded amount of work for one request.
+MAX_PAGE_BYTES: int = 5_000_000
 
 app = FastAPI(
     title="sprezzature CLI-GUI API",
@@ -96,7 +101,24 @@ class RenderRequest(BaseModel):
             "prog, description, actions, sub_commands."
         )
     )
-    title: str = Field(default="CLI GUI", description="Page title for the generated GUI.")
+    title: str | None = Field(
+        default=None,
+        description="Page title for the generated GUI; the program name when omitted.",
+    )
+    prog: str | None = Field(
+        default=None,
+        description=(
+            "Override the program name in the page and in the built command line, "
+            "as the command line's --prog does."
+        ),
+    )
+    offline: bool = Field(
+        default=False,
+        description=(
+            "Compile with the newest Tailwind cached on the server, without asking "
+            "the CDN which release is current, as the command line's --offline does."
+        ),
+    )
 
 
 def _example_tree() -> dict[str, Any]:
@@ -212,7 +234,15 @@ def render(request: RenderRequest) -> HTMLResponse:
             detail=f"schema tree is missing {missing}; see GET /v1/example for the shape",
         )
     try:
-        return HTMLResponse(render_html(request.tree, title=request.title))
+        check_tree(request.tree)
+    except ValueError as exc:
+        raise HTTPException(
+            status_code=400,
+            detail=f"schema tree is malformed ({exc}); see GET /v1/example for the shape",
+        ) from exc
+    tree = request.tree if request.prog is None else {**request.tree, "prog": request.prog}
+    try:
+        return HTMLResponse(render_html(tree, title=request.title, offline=request.offline))
     except TailwindUnavailable as exc:
         raise HTTPException(status_code=503, detail=str(exc)) from exc
     except (KeyError, TypeError, AttributeError) as exc:
@@ -241,6 +271,13 @@ class AuditRequest(BaseModel):
         description="The canonical parser tree the page was rendered from.",
     )
     page: str = Field(description="The generated HTML to check.")
+    prog: str | None = Field(
+        default=None,
+        description=(
+            "Override the program name the page is checked against, as the audit "
+            "command's --prog does."
+        ),
+    )
 
     model_config = {"populate_by_name": True}
 
@@ -258,10 +295,25 @@ def audit_gui(request: AuditRequest) -> dict:
     that asks whether the form still matches. A page that lost a flag renders
     and behaves perfectly — the option is simply unreachable — so the
     disagreement has to be looked for rather than noticed.
+
+    Send the tree the page was rendered from (``schema``) and the page's HTML
+    (``page``). Returns ``findings_total`` and one finding per disagreement,
+    each with a ``rule`` (``flag-not-in-page``, ``field-has-no-flag``,
+    ``choice-dropped``, ``prog-missing``, ``prog-mismatch``), the ``subject``
+    as a person would type it, and a ``message``. Answers 400 for a schema
+    that is not the walker's shape and 413 for a page over 5 MB.
     """
     from sprezzature_cli_gui.audit import audit as run_audit
 
-    findings = run_audit(request.schema_, request.page)
+    if len(request.page.encode("utf-8")) > MAX_PAGE_BYTES:
+        raise HTTPException(status_code=413, detail=f"page is larger than {MAX_PAGE_BYTES} bytes")
+    try:
+        check_tree(request.schema_)
+    except ValueError as exc:
+        # A malformed schema used to reach the audit and answer 500.
+        raise HTTPException(status_code=400, detail=f"schema is malformed ({exc})") from exc
+    schema = request.schema_ if request.prog is None else {**request.schema_, "prog": request.prog}
+    findings = run_audit(schema, request.page)
     return {
         "findings_total": len(findings),
         "findings": [
