@@ -162,6 +162,18 @@ class DemoHandler(BaseHTTPRequestHandler):
             self.send_error(404, "Not Found")
             return
 
+        # Another website open in the same browser can POST here: a
+        # ``text/plain`` body needs no CORS preflight, and a DNS-rebound name
+        # reaches 127.0.0.1 too. The page's own fetch sends JSON from this
+        # very host, so anything else is refused before the CLI runs.
+        if not self._same_origin():
+            self.send_error(403, "Cross-origin request refused")
+            return
+        content_type = self.headers.get("Content-Type", "").split(";")[0].strip()
+        if content_type != "application/json":
+            self.send_error(415, "Expected application/json")
+            return
+
         # Read the JSON body. ``Content-Length`` is required for a clean read;
         # a malformed or oversized value is a client error, not a 500.
         try:
@@ -183,8 +195,17 @@ class DemoHandler(BaseHTTPRequestHandler):
 
         # Translate the JSON payload into an imgconvert argv. The GUI sends
         # ``{ cmd, args }`` where ``args`` is already a list of strings.
-        cmd: str = req.get("cmd", "")
-        argv: list[str] = list(req.get("args") or [])
+        if not isinstance(req, dict):
+            self.send_error(400, "Expected a JSON object")
+            return
+        cmd = req.get("cmd", "")
+        raw_args = req.get("args") or []
+        # ``list("abc")`` is three arguments, and a number in the list made
+        # Popen raise after the 200 had been sent: check the shape first.
+        if not isinstance(raw_args, list) or not all(isinstance(a, str) for a in raw_args):
+            self.send_error(400, "args must be a list of strings")
+            return
+        argv: list[str] = raw_args
         if cmd not in {"resize", "convert", "optimize"}:
             self.send_error(400, "Unknown command")
             return
@@ -229,6 +250,20 @@ class DemoHandler(BaseHTTPRequestHandler):
             if proc.poll() is None:
                 proc.kill()
                 proc.wait()
+
+    def _same_origin(self) -> bool:
+        """
+        Say whether the request comes from this server's own page.
+
+        The ``Host`` must name the loopback address this server binds (a
+        rebound DNS name does not), and an ``Origin``, when the browser sends
+        one, must be that same host.
+        """
+        allowed = {f"127.0.0.1:{PORT}", f"localhost:{PORT}"}
+        if self.headers.get("Host", "") not in allowed:
+            return False
+        origin = self.headers.get("Origin")
+        return origin is None or origin in {f"http://{h}" for h in allowed}
 
     # ── SSE helper ────────────────────────────────────────────────────────
 
