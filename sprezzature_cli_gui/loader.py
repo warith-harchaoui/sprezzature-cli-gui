@@ -13,8 +13,10 @@ back: an :class:`argparse.ArgumentParser`, a :class:`click.Command` or a
 :class:`typer.Typer`.
 
 The loader only reads the parser's own structure (flags, sub-commands,
-defaults); it never calls ``parse_args`` or otherwise runs the target tool,
-so pointing it at a real CLI is always safe.
+defaults); it never calls ``parse_args`` itself. Importing the module still
+runs its top level, so a script without an ``if __name__ == "__main__"``
+guard does whatever that top level does; a top level that exits is reported
+as one ``ImportError`` rather than obeyed.
 
 Author
 ------
@@ -54,6 +56,17 @@ def _inside_the_target(doing: str) -> Iterator[None]:
         yield
     except ImportError:
         raise
+    except SystemExit as exc:
+        # A script that parses its arguments at top level, with no
+        # ``if __name__ == "__main__"`` guard, parses *this* command's argv on
+        # import and exits: the generator then died with the target's usage
+        # line and status 2, as though the user had mistyped. ``SystemExit`` is
+        # not an ``Exception``, so the clause below never saw it.
+        raise ImportError(
+            f"{doing} exited (status {exc.code!r}) instead of returning; a script "
+            "that parses its arguments at import time needs an "
+            "`if __name__ == \"__main__\":` guard before it can be read"
+        ) from exc
     except Exception as exc:
         raise ImportError(f"{doing} failed: {type(exc).__name__}: {exc}") from exc
 
