@@ -200,3 +200,15 @@ def test_the_page_is_the_same_whichever_way_it_is_asked_for(tmp_path) -> None:
         check=True,
     )
     assert done.stdout == direct
+
+
+def test_every_reading_the_command_line_offers_is_in_the_library() -> None:
+    """``--from-help``, a ``module:factory`` spec and the tree check, by name.
+
+    The command line reads a CLI three ways and the HTTP surface checks a
+    tree before rendering it; the package exported none of the three, so a
+    caller in Python had to know the private module paths.
+    """
+    for name in ("walk_from_help", "load_parser_from_spec", "check_tree"):
+        assert name in sprezzature_cli_gui.__all__
+        assert callable(getattr(sprezzature_cli_gui, name))

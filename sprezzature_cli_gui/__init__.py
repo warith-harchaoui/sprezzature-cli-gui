@@ -45,15 +45,22 @@ __email__ = "warithmetics@deraison.ai"
 __license__ = "BSD-3-Clause"
 
 from sprezzature_cli_gui._skill import skill_path  # noqa: E402
+from sprezzature_cli_gui.adapters.help_text import walk_from_help
 from sprezzature_cli_gui.audit import Finding, audit
+from sprezzature_cli_gui.loader import load_parser_from_spec
 from sprezzature_cli_gui.renderer import render_html
-from sprezzature_cli_gui.schema import walk
+from sprezzature_cli_gui.schema import check_tree, walk
 
 __all__ = [
     "skill_path",
     # the two halves of the job
     "walk",
     "render_html",
+    # what the command line reaches too: a spec, and a CLI read from its --help
+    "load_parser_from_spec",
+    "walk_from_help",
+    # the check the HTTP surface runs on a tree it did not walk
+    "check_tree",
     # and the check that they agree
     "audit",
     "Finding",
