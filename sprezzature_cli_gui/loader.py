@@ -65,7 +65,7 @@ def _inside_the_target(doing: str) -> Iterator[None]:
         raise ImportError(
             f"{doing} exited (status {exc.code!r}) instead of returning; a script "
             "that parses its arguments at import time needs an "
-            "`if __name__ == \"__main__\":` guard before it can be read"
+            '`if __name__ == "__main__":` guard before it can be read'
         ) from exc
     except Exception as exc:
         raise ImportError(f"{doing} failed: {type(exc).__name__}: {exc}") from exc
