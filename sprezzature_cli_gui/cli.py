@@ -19,6 +19,7 @@ Author
 
 from __future__ import annotations
 
+import os
 import sys
 from pathlib import Path
 
@@ -120,7 +121,14 @@ def main(
         raise SystemExit(f"sprezzature-cli-gui: {exc}") from exc
 
     if written is None:
-        sys.stdout.write(output)
+        try:
+            sys.stdout.write(output)
+            sys.stdout.flush()
+        except BrokenPipeError:
+            # ``sprezzature-cli-gui spec | head`` closes the pipe early; that
+            # is the reader's choice, not a failure worth a traceback.
+            sys.stdout = open(os.devnull, "w")  # noqa: SIM115
+            return
     else:
         # stderr, so `--out -` style piping and shell redirection stay clean.
         print(f"sprezzature-cli-gui: wrote {written}", file=sys.stderr)

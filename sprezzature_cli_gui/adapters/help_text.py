@@ -138,9 +138,14 @@ def _run_help(cmdline: str) -> str:
     import subprocess as sp
 
     try:
-        parts: list[str] = shlex.split(cmdline) + ["--help"]
+        words: list[str] = shlex.split(cmdline)
     except ValueError as exc:
         raise OSError(f"cannot split {cmdline!r} into a command: {exc}") from exc
+    if not words:
+        # An empty spec ran ``--help`` as the program and reported
+        # "No such file or directory: '--help'".
+        raise OSError("no command to run: the spec is empty")
+    parts: list[str] = words + ["--help"]
     try:
         proc = sp.run(
             parts,

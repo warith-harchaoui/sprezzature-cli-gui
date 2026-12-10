@@ -65,7 +65,15 @@ def main(spec: str, page: Path, prog: str | None, fmt: str) -> None:
     if not page.is_file():
         # SystemExit with a message exits 1, the same status as a finding; the
         # message on stderr is what tells "no such file" from "the page disagrees".
-        raise SystemExit(f"{page}: no such file")
+        reason = "not a regular file" if page.exists() else "no such file"
+        raise SystemExit(f"sprezzature-cli-gui-audit: {page}: {reason}")
+    try:
+        # A page in another encoding, or one this user may not read, raised a
+        # traceback here. Bytes that are not UTF-8 are replaced: the attributes
+        # the audit reads are ASCII, so a replaced byte costs no finding.
+        text = page.read_bytes().decode("utf-8", errors="replace")
+    except OSError as exc:
+        raise SystemExit(f"sprezzature-cli-gui-audit: {page}: {exc.strerror or exc}") from exc
 
     try:
         tree = build_tree(spec, prog=prog)
@@ -73,7 +81,7 @@ def main(spec: str, page: Path, prog: str | None, fmt: str) -> None:
         # Status 1 here as well, so what tells a bad spec from a drifted page
         # is the message on stderr: one sentence, as the generator says it.
         raise SystemExit(f"sprezzature-cli-gui-audit: {exc}") from exc
-    findings = audit(tree, page.read_text(encoding="utf-8"))
+    findings = audit(tree, text)
 
     if fmt == "json":
         json.dump(
