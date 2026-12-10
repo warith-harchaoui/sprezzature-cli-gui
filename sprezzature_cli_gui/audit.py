@@ -45,6 +45,58 @@ _FLAG_RE = re.compile(r'data-cli-flag="([^"]*)"')
 #: Options inside a rendered ``<select>``.
 _OPTION_RE = re.compile(r"<option[^>]*value=\"([^\"]*)\"")
 
+#: One rendered form and the sub-command path it builds. Forms are never
+#: nested: a sub-command's ``<details>`` holds its form, then its children's.
+_FORM_RE = re.compile(r'<form data-cli-form data-subcommand="([^"]*)">(.*?)</form>', re.DOTALL)
+
+#: One ``<select>``, its attributes and its options.
+_SELECT_RE = re.compile(r"<select([^>]*)>(.*?)</select>", re.DOTALL)
+
+#: A place in the page: the sub-command path, and the flag stamped there.
+_Key = tuple[tuple[str, ...], str]
+
+
+def _path_of(attr: str) -> tuple[str, ...]:
+    """
+    Read a form's ``data-subcommand`` back into its path.
+
+    A JSON array since 1.8.0; a dotted string on older pages, which are the
+    pages an audit is most often run on.
+    """
+    value = html_module.unescape(attr)
+    if value.startswith("["):
+        try:
+            return tuple(str(part) for part in json.loads(value))
+        except ValueError:
+            return (value,)
+    return tuple(value.split(".")) if value else ()
+
+
+def _fields_by_form(page: str) -> tuple[set[_Key], dict[_Key, set[str]]]:
+    """
+    Every (path, flag) the page offers, and the options of each select.
+
+    Read per form, because a flag is reachable only from the form it sits in:
+    two sub-commands that both take ``--verbose`` are two fields, and one of
+    them going missing used to hide behind the other.
+    """
+    emitted: set[_Key] = set()
+    options: dict[_Key, set[str]] = {}
+    for attr, body in _FORM_RE.findall(page):
+        path = _path_of(attr)
+        for flag in _FLAG_RE.findall(body):
+            emitted.add((path, html_module.unescape(flag)))
+        for select_attrs, select_body in _SELECT_RE.findall(body):
+            match = _FLAG_RE.search(select_attrs)
+            if match is None:
+                continue
+            key = (path, html_module.unescape(match.group(1)))
+            options.setdefault(key, set()).update(
+                html_module.unescape(v) for v in _OPTION_RE.findall(select_body)
+            )
+    return emitted, options
+
+
 #: The line in the emitted script that seeds the built command line. Matched
 #: here rather than on the visible ``<h1>``: the heading is decoration, this
 #: is the string the page actually types for the user, and they can differ.
@@ -89,22 +141,33 @@ def _identity(action: dict[str, Any]) -> str:
     return flags[0] if flags else str(action.get("dest", ""))
 
 
-def _actions(tree: dict[str, Any], path: str = "") -> list[tuple[str, dict]]:
+def _actions(
+    tree: dict[str, Any], path: tuple[str, ...] = ()
+) -> list[tuple[tuple[str, ...], dict]]:
     """Every action in the tree, including sub-commands, with its path."""
-    out: list[tuple[str, dict]] = []
+    out: list[tuple[tuple[str, ...], dict]] = []
     for action in tree.get("actions") or []:
         out.append((path, action))
     subs = tree.get("sub_commands") or {}
     items = subs.items() if isinstance(subs, dict) else [(s, s) for s in subs]
     for name, sub in items:
         if isinstance(sub, dict):
-            out.extend(_actions(sub, f"{path}{name} " if path else f"{name} "))
+            out.extend(_actions(sub, (*path, str(name))))
     return out
+
+
+def _where(path: tuple[str, ...], identity: str) -> str:
+    """Name a place as a person types it: ``remote add --name``."""
+    return " ".join((*path, identity))
 
 
 def audit(tree: dict[str, Any], page: str) -> list[Finding]:
     """
     Compare a parser tree against the page rendered from it.
+
+    Each comparison is made form by form: a flag counts as offered only in
+    the form of its own sub-command, since that is the only form whose
+    button builds it.
 
     Parameters
     ----------
@@ -119,19 +182,17 @@ def audit(tree: dict[str, Any], page: str) -> list[Finding]:
         Empty when the page covers the CLI exactly.
     """
     findings: list[Finding] = []
-    emitted = set(_FLAG_RE.findall(page))
+    emitted, options = _fields_by_form(page)
+    actions = [(path, a) for path, a in _actions(tree) if _identity(a)]
 
     # ── coverage ────────────────────────────────────────────────────────
-    for path, action in _actions(tree):
+    for path, action in actions:
         identity = _identity(action)
-        if not identity:
-            continue
-        if identity not in emitted:
-            where = f"{path}{identity}".strip()
+        if (path, identity) not in emitted:
             findings.append(
                 Finding(
                     rule="flag-not-in-page",
-                    subject=where,
+                    subject=_where(path, identity),
                     message=(
                         "the parser accepts it and the page offers no field for "
                         "it, so a user of the GUI cannot reach this option at all"
@@ -140,12 +201,12 @@ def audit(tree: dict[str, Any], page: str) -> list[Finding]:
             )
 
     # ── no phantoms ─────────────────────────────────────────────────────
-    known = {_identity(a) for _, a in _actions(tree)} - {""}
-    for flag in sorted(emitted - known):
+    known = {(path, _identity(a)) for path, a in actions}
+    for path, flag in sorted(emitted - known):
         findings.append(
             Finding(
                 rule="field-has-no-flag",
-                subject=flag,
+                subject=_where(path, flag),
                 message=(
                     "the page builds this into the command line and the parser "
                     "does not accept it; the command it assembles will fail"
@@ -154,17 +215,18 @@ def audit(tree: dict[str, Any], page: str) -> list[Finding]:
         )
 
     # ── choices survive ─────────────────────────────────────────────────
-    options_in_page = set(html_module.unescape(value) for value in _OPTION_RE.findall(page))
-    for path, action in _actions(tree):
+    for path, action in actions:
         choices = action.get("choices") or []
-        if not choices:
+        identity = _identity(action)
+        if not choices or (path, identity) not in emitted:
             continue
-        missing = [str(c) for c in choices if str(c) not in options_in_page]
+        offered = options.get((path, identity), set())
+        missing = [str(c) for c in choices if str(c) not in offered]
         if missing:
             findings.append(
                 Finding(
                     rule="choice-dropped",
-                    subject=f"{path}{_identity(action)}".strip(),
+                    subject=_where(path, identity),
                     message=(
                         f"the parser allows {sorted(str(c) for c in choices)} and "
                         f"the page omits {missing}, which narrows what a user can "

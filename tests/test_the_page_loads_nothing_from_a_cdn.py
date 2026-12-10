@@ -185,7 +185,7 @@ def test_only_the_classes_in_use_are_compiled() -> None:
     """The stylesheet holds the page's classes, plus those of extra content."""
     html = render_html(TREE, extra_content=['<div class="only-in-a-script"></div>'])
     style = html[html.index("<style>\n/*stand-in*/") : html.index("</style>")]
-    assert ".bg-brand-blue{}" in style
+    assert ".bg-brand-blue-strong{}" in style
     assert ".only-in-a-script{}" in style
     assert ".grid-cols-12{}" not in style
 

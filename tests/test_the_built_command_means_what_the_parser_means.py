@@ -49,29 +49,58 @@ from sprezzature_cli_gui.schema import walk
 
 
 class _Fields(HTMLParser):
-    """Collect, per form, the attributes the page's script reads."""
+    """Collect, per form, the attributes the page's script reads.
+
+    A select's value is its selected option's, else its first option's, as a
+    browser gives it: reading every select as empty once hid a select that
+    sent its first choice when the parser had no default.
+    """
 
     def __init__(self) -> None:
         super().__init__()
         self.forms: list[dict[str, Any]] = []
+        self._select: dict[str, Any] | None = None
 
     def handle_starttag(self, tag: str, attrs: list[tuple[str, str | None]]) -> None:
         a = dict(attrs)
         if tag == "form" and "data-cli-form" in a:
-            self.forms.append({"sub": a.get("data-subcommand") or "", "fields": []})
+            path = json.loads(a.get("data-subcommand") or "[]")
+            self.forms.append({"path": path, "fields": []})
+        elif tag == "option" and self._select is not None:
+            if not self._select["multiple"] and (
+                "selected" in a or not self._select["seen_option"]
+            ):
+                self._select["value"] = a.get("value") or ""
+            elif self._select["multiple"] and "selected" in a:
+                self._select["picked"].append(a.get("value") or "")
+            self._select["seen_option"] = True
         elif "data-cli-flag" in a and self.forms:
             field: dict[str, Any] = {
                 "flag": a["data-cli-flag"],
                 "type": a.get("type") or tag,
                 "checked": "checked" in a,
                 "value": a.get("value") or "",
+                "multiple": "multiple" in a,
             }
-            for key in ("data-cli-flag-off", "data-cli-default", "data-cli-count"):
+            for key in (
+                "data-cli-flag-off",
+                "data-cli-default",
+                "data-cli-count",
+                "data-cli-multi",
+                "data-cli-repeat",
+            ):
                 if key in a:
                     field[key] = a[key]
             if tag == "select":
-                field["value"] = ""
+                field.update(seen_option=False, picked=[])
+                self._select = field
             self.forms[-1]["fields"].append(field)
+
+    def handle_endtag(self, tag: str) -> None:
+        if tag == "select" and self._select is not None:
+            if self._select["multiple"]:
+                self._select["value"] = "\n".join(self._select["picked"])
+            self._select = None
 
 
 def _forms(page: str) -> list[dict[str, Any]]:
@@ -178,14 +207,8 @@ def _node() -> str:
     return node
 
 
-def _build(page: str, form_index: int, edits: dict[str, Any], tmp_path: Path) -> list[str]:
-    """Run the page's ``addParts`` on one form's fields, after ``edits``."""
-    script = page.split('<script type="module">', 1)[1].split("</script>", 1)[0]
-    start = script.index("const escape")
-    end = script.index("document.querySelectorAll")
-    library = script[start:end]
-    seed = json.loads(re.search(r"const parts = (\[.*?\]);", script).group(1))  # type: ignore[union-attr]
-    form = _forms(page)[form_index]
+def _script_fields(form: dict[str, Any], edits: dict[str, Any]) -> list[dict[str, Any]]:
+    """One form's fields as the page's ``fieldsOf`` hands them to ``addParts``."""
     fields = []
     for field in form["fields"]:
         field = {**field, **edits.get(field["flag"], {})}
@@ -198,12 +221,40 @@ def _build(page: str, form_index: int, edits: dict[str, Any], tmp_path: Path) ->
                 "off": field.get("data-cli-flag-off"),
                 "def": field.get("data-cli-default") == "true",
                 "count": "data-cli-count" in field,
+                "multi": "data-cli-multi" in field,
+                "repeat": "data-cli-repeat" in field,
+            }
+        )
+    return fields
+
+
+def _build(page: str, form_index: int, edits: dict[str, Any], tmp_path: Path) -> list[str]:
+    """Run the page's ``addParts`` for one form's button, after ``edits``.
+
+    The levels run from the root form to the pressed one, as the page's click
+    handler assembles them: each ancestor form contributes its fields before
+    the next sub-command name.
+    """
+    script = page.split('<script type="module">', 1)[1].split("</script>", 1)[0]
+    start = script.index("const escape")
+    end = script.index("const pathOf")
+    library = script[start:end]
+    seed = json.loads(re.search(r"const parts = (\[.*?\]);", script).group(1))  # type: ignore[union-attr]
+    forms = _forms(page)
+    path = forms[form_index]["path"]
+    levels = []
+    for depth in range(len(path) + 1):
+        owner = next((f for f in forms if f["path"] == path[:depth]), None)
+        levels.append(
+            {
+                "name": path[depth - 1] if depth else "",
+                "fields": _script_fields(owner, edits) if owner else [],
             }
         )
     program = (
         f"{library}\n"
         f"const parts = {json.dumps(seed)};\n"
-        f"addParts(parts, {json.dumps(form['sub'])}, {json.dumps(fields)});\n"
+        f"addParts(parts, {json.dumps(levels)});\n"
         "console.log(JSON.stringify(parts));\n"
     )
     source = tmp_path / "build.mjs"
@@ -251,3 +302,103 @@ def test_the_seed_is_the_program_name_even_when_it_is_awkward(tmp_path: Path) ->
     parser.add_argument("--quiet", action="store_true")
     page = render_html(walk(parser))
     assert _build(page, 0, {}, tmp_path) == [_NASTY]
+
+
+# ── shapes the first harness never fed it ──────────────────────────────────
+#
+# Four more ways the built line disagreed with the parser, each found by
+# running hostile parsers through the page:
+#
+# * a multi-value option (nargs "+", "*", 2, -1; append; Click multiple) was a
+#   single text field, so ``a.txt b.txt`` became one argument, ``'a.txt b.txt'``;
+# * a choice with no default sent its first entry, because a select always
+#   has a value: the untouched form built ``--mode fast``;
+# * the sub-command path was joined on "." and split back, so ``v1.2`` built
+#   ``v1 2``;
+# * each form built from its own fields only, so a group's options could
+#   never sit in front of a sub-command: ``tool --verbose run`` was unbuildable.
+
+
+def _multi_argparse() -> argparse.ArgumentParser:
+    parser = argparse.ArgumentParser(prog="tool")
+    parser.add_argument("files", nargs="+")
+    parser.add_argument("--tag", action="append", default=[])
+    parser.add_argument("--size", nargs=2, type=int)
+    parser.add_argument("--mode", choices=["fast", "slow"])
+    return parser
+
+
+@click.command()
+@click.option("--tag", multiple=True)
+@click.option("--point", nargs=2, type=int)
+@click.argument("srcs", nargs=-1)
+def _multi_click(
+    tag: tuple[str, ...], point: tuple[int, int] | None, srcs: tuple[str, ...]
+) -> None:
+    """Several values per option."""
+
+
+def test_a_multi_value_option_builds_one_token_per_value(tmp_path: Path) -> None:
+    """argparse and Click: one line per value, each its own argument."""
+    parser = _multi_argparse()
+    page = render_html(walk(parser))
+    edits = {
+        "files": {"value": "a b.txt\nc.txt"},
+        "--tag": {"value": "x\ny z"},
+        "--size": {"value": "3\n4"},
+    }
+    args = parser.parse_args(_build(page, 0, edits, tmp_path)[1:])
+    assert (args.files, args.tag, args.size) == (["'a b.txt'", "c.txt"], ["x", "'y z'"], [3, 4])
+
+    click_page = render_html(walk(_multi_click, prog="tool"))
+    edits = {"--tag": {"value": "x\ny"}, "--point": {"value": "1\n2"}, "srcs": {"value": "p\nq"}}
+    ctx = _multi_click.make_context("tool", _build(click_page, 0, edits, tmp_path)[1:])
+    assert ctx.params == {"tag": ("x", "y"), "point": (1, 2), "srcs": ("p", "q")}
+
+
+def test_a_choice_with_no_default_sends_nothing_untouched(tmp_path: Path) -> None:
+    """The untouched select stands for the parser's default, not its first entry."""
+    parser = argparse.ArgumentParser(prog="tool")
+    parser.add_argument("--mode", choices=["fast", "slow"])
+    parser.add_argument("--level", choices=["1", "2"], default="2")
+    page = render_html(walk(parser))
+    argv = _build(page, 0, {}, tmp_path)[1:]
+    assert vars(parser.parse_args(argv)) == vars(parser.parse_args([]))
+    picked = _build(page, 0, {"--mode": {"value": "slow"}}, tmp_path)[1:]
+    assert parser.parse_args(picked).mode == "slow"
+
+
+def test_a_sub_command_name_is_kept_whole(tmp_path: Path) -> None:
+    """A dotted name comes back as itself."""
+    parser = argparse.ArgumentParser(prog="tool")
+    subs = parser.add_subparsers(dest="cmd")
+    subs.add_parser("v1.2").add_argument("--x")
+    page = render_html(walk(parser))
+    argv = _build(page, 0, {"--x": {"value": "1"}}, tmp_path)[1:]
+    assert argv[0] == "v1.2"
+    assert parser.parse_args(argv).cmd == "v1.2"
+
+
+@click.group()
+@click.option("--verbose", is_flag=True)
+def _group(verbose: bool) -> None:
+    """A group with an option of its own."""
+
+
+@_group.command()
+@click.option("--x")
+def run(x: str) -> None:
+    """A sub-command."""
+
+
+def test_a_group_option_lands_before_its_sub_command(tmp_path: Path) -> None:
+    """The sub-command's button carries the group's fields, in front."""
+    page = render_html(walk(_group, prog="tool"))
+    forms = _forms(page)
+    run_index = next(i for i, f in enumerate(forms) if f["path"] == ["run"])
+    argv = _build(
+        page, run_index, {"--verbose": {"checked": True}, "--x": {"value": "1"}}, tmp_path
+    )
+    assert argv == ["tool", "--verbose", "run", "--x", "1"]
+    ctx = _group.make_context("tool", argv[1:])
+    assert ctx.params == {"verbose": True}

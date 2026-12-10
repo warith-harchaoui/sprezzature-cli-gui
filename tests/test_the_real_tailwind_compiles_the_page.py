@@ -176,9 +176,9 @@ def test_every_class_on_the_page_has_a_rule() -> None:
 @pytest.mark.parametrize(
     ("name", "value"),
     [
-        ("bg-brand-blue", "rgb(0 136 255"),
-        ("text-label-secondary", "rgba(60,60,67,.6)"),
-        ("border-separator", "rgba(60,60,67,.36)"),
+        ("bg-brand-blue-strong", "rgb(0 102 204"),
+        ("text-label-muted", "rgb(96 96 107"),
+        ("border-outline", "rgb(124 124 128"),
         ("dark:bg-surface-secondary-dark", "rgb(28 28 30"),
         ("dark:text-label-secondary-dark", "rgba(235,235,245,.6)"),
     ],

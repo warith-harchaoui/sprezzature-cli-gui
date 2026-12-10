@@ -72,22 +72,35 @@ _FETCH_ERRORS = (OSError, http.client.HTTPException)
 #: The sprezzature-ui semantic colour tokens the page's classes name. An
 #: unknown token compiles to nothing (the "Build command" button once went
 #: white on transparent), so the compiled CSS must know them. Values match
-#: sprezzature-ui's stack-tailwind.md.
+#: sprezzature-ui's stack-tailwind.md, except the four this page adds where a
+#: design-system value fails WCAG AA in light mode (ratios measured on white
+#: and on the section grey #F2F2F7):
+#:
+#: * ``brand-blue-strong`` #0066CC: white text on it reads at 5.6:1, against
+#:   3.5:1 on ``brand-blue``;
+#: * ``brand-red-strong`` #C4161C: the required asterisk at 5.4:1, against
+#:   3.2:1;
+#: * ``label-muted`` #60606B: help text at 5.6:1, against 3.3:1 for
+#:   ``label-secondary``;
+#: * ``outline`` #7C7C80: a field's edge at 3.7:1 (4.1:1 on the dark
+#:   section), against 2.2:1 for ``separator``, which also has no dark value.
 THEME: dict[str, object] = {
     "extend": {
         "colors": {
             "brand": {
-                "blue": {"DEFAULT": "#0088FF", "dark": "#0091FF"},
-                "red": {"DEFAULT": "#FF383C", "dark": "#FF4245"},
+                "blue": {"DEFAULT": "#0088FF", "dark": "#0091FF", "strong": "#0066CC"},
+                "red": {"DEFAULT": "#FF383C", "dark": "#FF4245", "strong": "#C4161C"},
             },
             "label": {
                 "primary": "#000000",
                 "primary-dark": "#FFFFFF",
                 "secondary": "rgba(60,60,67,0.6)",
                 "secondary-dark": "rgba(235,235,245,0.6)",
+                "muted": "#60606B",
             },
             "surface": {"secondary": "#F2F2F7", "secondary-dark": "#1C1C1E"},
             "separator": "rgba(60,60,67,0.36)",
+            "outline": "#7C7C80",
         }
     }
 }

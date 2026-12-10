@@ -449,7 +449,7 @@ def test_render_html_defines_every_custom_color_token_it_uses() -> None:
         "sub_commands": {},
     }
     html = renderer.render_html(tree)
-    for token in ("brand", "label", "surface", "separator"):
+    for token in ("brand", "label", "surface", "outline"):
         assert token in colors
         assert f"-{token}" in html
 
