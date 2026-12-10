@@ -60,7 +60,7 @@ sprezzature-cli-gui --from-help "mytool" --out gui.html
 
 | Option | Effet |
 |---|---|
-| `--from-help` | Traiter `SPEC` comme une ligne de commande, la lancer avec `--help` ajouté à la fin, et analyser le texte imprimé. Rien ne s'y rabat tout seul : il faut le demander. |
+| `--from-help` | Traiter `SPEC` comme une ligne de commande, la lancer avec `--help` ajouté à la fin, et analyser le texte imprimé. Rien ne s'y rabat tout seul : il faut le demander. Il lit les options GNU `--output=FILE` et les arguments positionnels. |
 | `--out PATH` | Écrire le HTML dans `PATH` plutôt que sur la sortie standard. |
 | `--title TEXT` | Le `<title>` de la page. Par défaut, le nom du programme. |
 | `--prog TEXT` | Remplacer le nom du programme dans la page et dans la ligne construite. Le nom que donne un groupe Click ou une application Typer (un nom de fonction, ou `cli` pour une application Typer à plusieurs commandes) est rarement celui de la commande installée. |
@@ -111,7 +111,9 @@ for finding in audit(tree, html):         # une liste vide : la page couvre le C
     print(finding.rule, finding.subject, finding.message)
 ```
 
-`walk(obj, prog=None)` renvoie l'arbre canonique : `prog`, `description`, `actions`, `sub_commands`. Elle lève `TypeError` pour tout ce qui n'est pas l'un des trois types de parseur. `render_html(tree, title="CLI GUI", offline=False, extra_content=())` renvoie la page complète. `offline=True` équivaut à `--offline`. `extra_content` est une suite de textes dont les classes doivent aussi être compilées, par exemple un script que vous ajoutez à la page et qui crée des éléments à l'exécution : Tailwind ne garde que les utilitaires qu'il voit. Elle lève `sprezzature_cli_gui.tailwind.TailwindUnavailable` quand aucun CLI Tailwind n'est disponible. `audit(tree, page)` renvoie une liste d'objets `Finding` (`rule`, `subject`, `message`). `skill_path()` renvoie le dossier du skill que le paquet livre.
+`walk(obj, prog=None)` renvoie l'arbre canonique : `prog`, `description`, `actions`, `sub_commands`. Elle lève `TypeError` pour tout ce qui n'est pas l'un des trois types de parseur. `render_html(tree, title=None, offline=False, extra_content=())` renvoie la page complète ; son titre est le nom du programme, sauf si `title` en donne un autre. `offline=True` équivaut à `--offline`. `extra_content` est une suite de textes dont les classes doivent aussi être compilées, par exemple un script que vous ajoutez à la page et qui crée des éléments à l'exécution : Tailwind ne garde que les utilitaires qu'il voit. Elle lève `sprezzature_cli_gui.tailwind.TailwindUnavailable` quand aucun CLI Tailwind n'est disponible. `audit(tree, page)` renvoie une liste d'objets `Finding` (`rule`, `subject`, `message`). `skill_path()` renvoie le dossier du skill que le paquet livre.
+
+Les autres lectures de la ligne de commande sont exportées aussi. `load_parser_from_spec(spec)` résout une chaîne `module:factory` en son parseur, `walk_from_help(cmdline)` lit le `--help` imprimé d'un CLI dans le même arbre, et `check_tree(tree)` lève `ValueError` en nommant le premier endroit où un arbre n'a pas la forme du parcours (la vérification que la surface HTTP fait avant le rendu).
 
 ## API HTTP
 
@@ -123,8 +125,8 @@ uvicorn sprezzature_cli_gui.api:app --host 0.0.0.0 --port 8000
 |---|---|---|
 | `GET /health` | `health` | Sonde de vie : `{"status": "ok"}`. |
 | `GET /v1/example` | `get_example_schema` | Un arbre de schéma parcouru depuis un petit parseur de démonstration, pour en copier la forme. |
-| `POST /v1/render` | `render_gui` | Corps `{"tree": ..., "title": ...}` ; renvoie la page en HTML. Répond 400 quand l'arbre n'a pas `prog` ou `actions`, ou contient ce que le moteur de rendu ne sait pas lire, comme une action sans ses clés ; 503, avec la cause dans `detail`, quand aucun CLI Tailwind ne peut être téléchargé et qu'aucun n'est en cache. |
-| `POST /v1/audit` | `audit_gui` | Corps `{"schema": ..., "page": ...}` ; renvoie `{"findings_total": n, "findings": [...]}`. |
+| `POST /v1/render` | `render_gui` | Corps `{"tree": ..., "title": ..., "prog": ..., "offline": false}` ; renvoie la page en HTML. `title`, `prog` et `offline` veulent dire ce que veulent dire `--title`, `--prog` et `--offline`, et le titre est par défaut le nom du programme. Répond 400 quand l'arbre n'a pas la forme du parcours (une clé absente, des `flags` qui ne sont pas une liste de chaînes, un `kind` inconnu, des sous-commandes imbriquées sur plus de 32 niveaux ou plus de 5000 actions en tout), avec l'endroit nommé dans `detail` ; 503, avec la cause dans `detail`, quand aucun CLI Tailwind ne peut être téléchargé et qu'aucun n'est en cache. |
+| `POST /v1/audit` | `audit_gui` | Corps `{"schema": ..., "page": ..., "prog": ...}` ; renvoie `{"findings_total": n, "findings": [...]}`. Répond 400 pour un schéma malformé et 413 pour une page de plus de 5 Mo. |
 
 La documentation interactive est servie sur `/docs` et `/redoc`.
 
@@ -163,9 +165,12 @@ Sans `--install`, la commande ne fait que constater, et sort avec 0. Avec `--ins
 ## Ce que contient la page
 
 - Un formulaire racine pour les options de premier niveau, puis une section repliable `<details>` par sous-commande, imbriquée aussi profond que le parseur.
-- Un champ par option : une case à cocher pour un drapeau booléen, une liste déroulante pour une liste de choix, un champ numérique pour un entier ou un flottant, et un champ de texte pour tout le reste. Un compteur (`-v`, `action="count"` ou `count=True` de Click) est un champ numérique qui répète le drapeau : 3 donne `-v -v -v`. La case d'un drapeau seul part décochée et veut dire « passer ce drapeau » ; une paire marche/arrêt (`--color/--no-color`, `BooleanOptionalAction` d'argparse) part de sa valeur par défaut et écrit l'autre orthographe quand on la change. Un formulaire intact construit l'appel par défaut du parseur. Les arguments de fichier sont des champs de texte avec l'indication `path/to/file` ; un vrai sélecteur de fichier relève de l'hôte.
-- Un bouton « Build command » dans chaque formulaire. Il construit la ligne à partir des champs de ce formulaire seulement ; un drapeau de premier niveau n'apparaît donc pas dans la ligne d'une sous-commande.
-- Un bloc `<pre id="cli-out">` où la ligne construite apparaît, avec une mise entre guillemets prudente pour le shell.
+- Un champ par option : une case à cocher pour un drapeau booléen ou toute option sans valeur (`store_const` compris), une liste déroulante pour une liste de choix, un champ numérique pour un entier ou un flottant, et un champ de texte pour tout le reste. Une option à plusieurs valeurs (`nargs="+"`, `nargs=2`, `append`, `multiple=True` ou `nargs=-1` de Click) est une zone de texte à une valeur par ligne ; `append` et `multiple` répètent le drapeau (`--tag a --tag b`), les autres l'écrivent une fois (`--files a b`). Un choix sans valeur par défaut part d'une entrée vide, « (not given) », pour que le formulaire intact le laisse au parseur. Un compteur (`-v`, `action="count"` ou `count=True` de Click) est un champ numérique qui répète le drapeau : 3 donne `-v -v -v`. La case d'un drapeau seul part décochée et veut dire « passer ce drapeau » ; une paire marche/arrêt (`--color/--no-color`, `BooleanOptionalAction` d'argparse) part de sa valeur par défaut et écrit l'autre orthographe quand on la change. Un formulaire intact construit l'appel par défaut du parseur. Les arguments de fichier sont des champs de texte avec l'indication `path/to/file` ; un vrai sélecteur de fichier relève de l'hôte.
+- Un bouton « Build command » dans chaque formulaire. Celui d'une sous-commande construit depuis le formulaire racine jusqu'au sien : les champs de chaque parent, puis le nom de la sous-commande, si bien que `tool --verbose run --x 1` s'obtient d'un clic dans la section `run`.
+- Les options que leur auteur a cachées (`help=SUPPRESS` d'argparse, `hidden=True` de Click) sont omises, et une sous-commande à alias apparaît une fois, sous son propre nom.
+- Un bloc `<pre id="cli-out">` où la ligne construite apparaît, avec une mise entre guillemets prudente pour le shell. C'est une région vivante : un lecteur d'écran annonce la ligne.
+
+Chaque champ a un identifiant unique et une étiquette ; un champ obligatoire le dit aux technologies d'assistance (`aria-required` et un « (required) » caché), et son aide lui est liée par `aria-describedby`. Les paragraphes d'aide et de description prennent leur propre sens d'écriture (`dir="auto"`), si bien qu'une aide en hébreu ou en arabe se lit de droite à gauche. Le défilement vers la ligne construite est un saut, pas un glissement, pour qui a demandé moins d'animation. En mode clair, le texte d'aide, le bouton, l'astérisque d'obligation et le bord d'un champ sont plus foncés que dans le système de dessin, dont les valeurs échouent au niveau AA des WCAG (Web Content Accessibility Guidelines, les règles internationales d'accessibilité du web).
 
 Chaque champ porte un attribut `data-cli-flag` qui nomme l'option qu'il construit ; c'est ce que l'audit lit. Des exemples de branchement pour Tauri et les *Server-Sent Events* sont dans [EXAMPLES.md](https://github.com/warith-harchaoui/sprezzature-cli-gui/blob/main/EXAMPLES.md).
 
@@ -176,7 +181,7 @@ Chaque champ porte un attribut `data-cli-flag` qui nomme l'option qu'il construi
 - `renderer.py` : `render_html`, de l'arbre à la page autonome.
 - `tailwind.py` : la version courante de Tailwind, son CLI en cache et le CSS compilé de la page.
 - `loader.py` : résout une spécification `module:fabrique` ou `chemin.py:fabrique` jusqu'au parseur.
-- `audit.py` : les cinq règles ci-dessus.
+- `audit.py` : les cinq règles ci-dessus, vérifiées formulaire par formulaire, puisqu'un drapeau ne compte comme offert que dans le formulaire de sa propre sous-commande.
 - `cli.py`, `audit_cli.py`, `_generate.py` : les deux commandes Click et le travail derrière le générateur.
 - `api.py`, `mcp.py` : les surfaces HTTP et MCP.
 - `skill/`, `_skill.py` : le skill qu'un agent lit, et la commande `sprezzature-cli-gui-skill` qui en rend compte et l'installe.

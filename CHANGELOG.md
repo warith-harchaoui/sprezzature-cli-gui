@@ -2,8 +2,28 @@
 
 ## [Unreleased]
 
+### Fixed
+
+Found on 2026-12-10 by running hostile parsers, help texts, paths and HTTP bodies through every surface. Each fix has a test named after its class of defect.
+
+- The command line the page builds now means what the parser means. An option that takes several values (`nargs="+"`, `nargs=2`, `append`, Click `multiple=True` or `nargs=-1`) was one text field, so `a.txt b.txt` became one argument; it is a text area with one value per line, and the flag repeats for `append` and `multiple`. A choice with no default sent its first entry; it now starts on an empty "(not given)" entry. A sub-command named `v1.2` built `v1 2`, because the path was joined on dots; `data-subcommand` holds a JSON array. A group's options could never precede a sub-command; a sub-command's button now builds from the root form down to its own.
+- The walk drops what the author hid (argparse `help=SUPPRESS`, Click `hidden=True` on an option or a command), shows a sub-command with aliases once, and makes `store_const` and `append_const` checkboxes instead of text fields that built `--flag value`.
+- A script that parses its arguments at import time, with no main guard, used to parse the generator's own arguments and exit with status 2. The exit is now one `ImportError` sentence that names the missing guard.
+- `--from-help` reads GNU `--output=FILE` and `--color[=WHEN]` (the value is joined back with `=`), reads positional arguments (all were dropped), and replaces bytes that are not UTF-8 instead of ending in a `UnicodeDecodeError` traceback. An empty spec says so; standard input is closed.
+- The audit compares form by form: a flag missing from one sub-command no longer hides behind the same flag in another, and the same holds for choices. It still reads pages with dotted paths. A page in another encoding, or a path that is not a regular file, is one sentence.
+- `POST /v1/render` and `POST /v1/audit` refuse a tree that is not the walker's shape with a 400 that names the place (a `flags` string rendered a field for the flag `-`; a tree nested 3000 levels deep and a malformed audit schema answered 500). Limits are 32 levels, 5000 actions and a 5 MB page (413).
+- The worked demo's `POST /run` runs the CLI only for its own page: `Host` and `Origin` must be the loopback address it serves and the body must be JSON, since a `text/plain` POST from another website needs no CORS (Cross-Origin Resource Sharing) preflight. `args` must be a list of strings.
+- A closed pipe on the generator's output (`| true`) no longer prints `BrokenPipeError`.
+
+### Changed
+
+- Accessibility of the generated page: unique field ids (sub-command `a` with `--b-c` and `a_b` with `--c` shared one), `aria-required` and a hidden "(required)" on required fields, `aria-describedby` from a field to its help, `aria-live` on the built line, `dir="auto"` on help and descriptions, and no smooth scroll under `prefers-reduced-motion`.
+- Light-mode contrast reaches WCAG (Web Content Accessibility Guidelines) AA, through tokens added where a design-system value fails: `label-muted` #60606B for help text (was 3.3:1, now 5.6:1 on the section grey), `brand-blue-strong` #0066CC behind the button's white label (3.5:1, now 5.6:1), `brand-red-strong` #C4161C for the required asterisk, and `outline` #7C7C80 for a field's edge (2.2:1, now 3.7:1, and visible in dark mode).
+- `render_html`'s title defaults to the program name, as on the command line; it was "CLI GUI". `POST /v1/render` takes `prog` and `offline`, and `POST /v1/audit` takes `prog`, the options the two commands already had; the MCP tools inherit them.
+
 ### Added
 
+- `walk_from_help`, `load_parser_from_spec` and `check_tree` are exported from the package.
 - Every command line ends its `--help` on one line, after a blank one: `⭐️ on GitHub: https://github.com/warith-harchaoui/sprezzature-cli-gui`. A test checks it for each console script. README.md and LISEZMOI.md carry one invitation to star the repository, right after the paragraph that says what the tool does.
 
 ## [1.7.1] — 2026-11-19

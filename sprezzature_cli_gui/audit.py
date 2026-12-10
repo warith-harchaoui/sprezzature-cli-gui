@@ -60,7 +60,7 @@ def _path_of(attr: str) -> tuple[str, ...]:
     """
     Read a form's ``data-subcommand`` back into its path.
 
-    A JSON array since 1.8.0; a dotted string on older pages, which are the
+    A JSON array after 1.7.1; a dotted string on older pages, which are the
     pages an audit is most often run on.
     """
     value = html_module.unescape(attr)

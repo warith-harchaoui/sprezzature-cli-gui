@@ -62,7 +62,7 @@ the command line.
 | Job | Library | CLI | MCP tool (= `operation_id`) |
 |---|---|---|---|
 | Read a Python parser and emit a page | `walk` + `render_html` | `sprezzature-cli-gui SPEC` | *(none: it imports the user's module)* |
-| Read `--help` text and emit a page | `adapters.help_text.walk_from_help` + `render_html` | `sprezzature-cli-gui --from-help "CMD"` | *(none: it runs the user's command)* |
+| Read `--help` text and emit a page | `walk_from_help` + `render_html` | `sprezzature-cli-gui --from-help "CMD"` | *(none: it runs the user's command)* |
 | Schema tree to page | `render_html` | none | `render_gui` |
 | See the schema shape | `walk` | `sprezzature-cli-gui SPEC --json` | `get_example_schema` |
 | Check a page against its parser | `audit` | `sprezzature-cli-gui-audit SPEC PAGE` | `audit_gui` |

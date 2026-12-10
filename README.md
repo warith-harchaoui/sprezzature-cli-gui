@@ -100,7 +100,7 @@ is and never calls it, because calling a Click command or a Typer app runs it.
 
 | Option | Effect |
 |---|---|
-| `--from-help` | Treat `SPEC` as a shell command line, run it with `--help` appended, and parse the printed text. Nothing falls back to this on its own: pass it explicitly. |
+| `--from-help` | Treat `SPEC` as a shell command line, run it with `--help` appended, and parse the printed text. Nothing falls back to this on its own: pass it explicitly. It reads GNU `--output=FILE` options and positional arguments. |
 | `--out PATH` | Write the HTML to `PATH` instead of stdout. |
 | `--title TEXT` | The page `<title>`. Defaults to the program name. |
 | `--prog TEXT` | Override the program name in the page and in the built command line. The name a Click group or a Typer app reports (a function name, or `cli` for a multi-command Typer app) is rarely the installed command name. |
@@ -161,13 +161,19 @@ for finding in audit(tree, html):         # an empty list means the page covers 
 
 `walk(obj, prog=None)` returns the canonical tree: `prog`, `description`, `actions`,
 `sub_commands`. It raises `TypeError` for anything that is not one of the three parser
-types. `render_html(tree, title="CLI GUI", offline=False, extra_content=())` returns the
-complete page. `offline=True` is `--offline`. `extra_content` is a sequence of texts
+types. `render_html(tree, title=None, offline=False, extra_content=())` returns the
+complete page; its title is the program name unless `title` says otherwise. `offline=True` is `--offline`. `extra_content` is a sequence of texts
 whose classes must be compiled too, such as a script you add to the page that creates
 elements at run time: Tailwind only keeps the utilities it can see. It raises
 `sprezzature_cli_gui.tailwind.TailwindUnavailable` when no Tailwind CLI can be had.
 `audit(tree, page)` returns a list of `Finding` objects (`rule`, `subject`, `message`).
 `skill_path()` returns the folder of the skill the package ships.
+
+The command line's other readings are exported too. `load_parser_from_spec(spec)`
+resolves a `module:factory` string to its parser, `walk_from_help(cmdline)` reads a
+CLI's printed `--help` into the same tree, and `check_tree(tree)` raises `ValueError`
+naming the first place where a tree is not the walker's shape (the check the HTTP
+surface runs before rendering).
 
 ## HTTP API
 
@@ -179,8 +185,8 @@ uvicorn sprezzature_cli_gui.api:app --host 0.0.0.0 --port 8000
 |---|---|---|
 | `GET /health` | `health` | Liveness probe: `{"status": "ok"}`. |
 | `GET /v1/example` | `get_example_schema` | A schema tree walked from a small demo parser, to copy the shape from. |
-| `POST /v1/render` | `render_gui` | Body `{"tree": ..., "title": ...}`; returns the page as HTML. Answers 400 when the tree lacks `prog` or `actions`, or holds something the renderer cannot read, such as an action without its keys; 503, with the cause in `detail`, when no Tailwind CLI can be downloaded and none is cached. |
-| `POST /v1/audit` | `audit_gui` | Body `{"schema": ..., "page": ...}`; returns `{"findings_total": n, "findings": [...]}`. |
+| `POST /v1/render` | `render_gui` | Body `{"tree": ..., "title": ..., "prog": ..., "offline": false}`; returns the page as HTML. `title`, `prog` and `offline` mean what `--title`, `--prog` and `--offline` mean, and the title defaults to the program name. Answers 400 when the tree is not the walker's shape (a missing key, `flags` that is not a list of strings, an unknown `kind`, sub-commands nested deeper than 32 levels or more than 5000 actions in all), with the place named in `detail`; 503, with the cause in `detail`, when no Tailwind CLI can be downloaded and none is cached. |
+| `POST /v1/audit` | `audit_gui` | Body `{"schema": ..., "page": ..., "prog": ...}`; returns `{"findings_total": n, "findings": [...]}`. Answers 400 for a malformed schema and 413 for a page over 5 MB. |
 
 Interactive documentation is served at `/docs` and `/redoc`.
 
@@ -240,8 +246,14 @@ still be read as a skill.
 
 - A root form for the top-level options, then one collapsible `<details>` section per
   sub-command, nested as deep as the parser goes.
-- A field per option: a checkbox for a boolean flag, a dropdown for a choice list, a
-  number input for an integer or a float, and a text input for everything else. A
+- A field per option: a checkbox for a boolean flag or any option that takes no value
+  (`store_const` included), a dropdown for a choice list, a number input for an
+  integer or a float, and a text input for everything else. An option that takes
+  several values (`nargs="+"`, `nargs=2`, `append`, Click's `multiple=True` or
+  `nargs=-1`) is a text area with one value per line; `append` and `multiple` repeat the
+  flag (`--tag a --tag b`), the others write it once (`--files a b`). A choice with no
+  default starts on an empty entry, "(not given)", so the untouched form leaves it
+  to the parser. A
   counter (`-v`, `action="count"` or Click's `count=True`) is a number input that
   repeats the flag: 3 builds `-v -v -v`. A lone flag's checkbox starts unticked and
   means "pass this flag"; an on/off pair (`--color/--no-color`, argparse's
@@ -249,10 +261,22 @@ still be read as a skill.
   changed. An untouched form builds the parser's default invocation. File
   arguments are text inputs with a `path/to/file` placeholder; a real file picker
   belongs to the host.
-- A "Build command" button in each form. It builds the command line from that form's
-  fields only, so a top-level flag does not appear in a sub-command's line.
+- A "Build command" button in each form. A sub-command's button builds from the root
+  form down to its own: each parent's fields, then the sub-command's name, so
+  `tool --verbose run --x 1` is one press in the `run` section.
+- Options hidden by their author (argparse `help=SUPPRESS`, Click `hidden=True`) are
+  left out, and a sub-command with aliases appears once, under its own name.
 - A `<pre id="cli-out">` block where the built line appears, with conservative shell
-  quoting.
+  quoting. It is a live region, so a screen reader announces the line.
+
+Each field has a unique id and a label; a required field says so to assistive
+technology (`aria-required` and a hidden "(required)"), and its help is tied to it
+with `aria-describedby`. Help and description paragraphs take their own direction
+(`dir="auto"`), so Hebrew or Arabic help reads right to left. The scroll to the built
+line is a jump, not a glide, for a visitor who asked for reduced motion. In light
+mode, the help text, the button, the required asterisk and the edge of a field are
+drawn darker than the design system draws them, because its values fail level AA of
+WCAG (Web Content Accessibility Guidelines).
 
 Every field carries a `data-cli-flag` attribute naming the option it builds, which is
 what the audit reads. Wiring examples for Tauri and Server-Sent Events are in
@@ -267,7 +291,8 @@ what the audit reads. Wiring examples for Tauri and Server-Sent Events are in
 - `renderer.py`: `render_html`, the tree to the self-contained page.
 - `tailwind.py`: the current Tailwind release, its cached CLI, and the page's compiled CSS.
 - `loader.py`: resolves a `module:factory` or `path.py:factory` spec to the parser.
-- `audit.py`: the five rules above.
+- `audit.py`: the five rules above, checked form by form, since a flag counts as
+  offered only in the form of its own sub-command.
 - `cli.py`, `audit_cli.py`, `_generate.py`: the two Click commands and the work behind
   the generator.
 - `api.py`, `mcp.py`: the HTTP and MCP surfaces.
