@@ -77,6 +77,17 @@ def test_the_title_defaults_to_the_program_name() -> None:
     assert "<title>tool</title>" in render_html(walk(_colliding()))
 
 
+def _over(colour: str, surface: str) -> str:
+    """``colour`` as painted on ``surface``: an ``rgba()`` is composited first."""
+    m = re.fullmatch(r"rgba\((\d+),(\d+),(\d+),([\d.]+)\)", colour.replace(" ", ""))
+    if m is None:
+        return colour
+    alpha = float(m.group(4))
+    under = [int(surface.lstrip("#")[i : i + 2], 16) for i in (0, 2, 4)]
+    mixed = [round(alpha * int(m.group(k + 1)) + (1 - alpha) * under[k]) for k in range(3)]
+    return "#" + "".join(f"{c:02X}" for c in mixed)
+
+
 def _luminance(hex_colour: str) -> float:
     channels = [int(hex_colour.lstrip("#")[i : i + 2], 16) / 255 for i in (0, 2, 4)]
     lin = [c / 12.92 if c <= 0.03928 else ((c + 0.055) / 1.055) ** 2.4 for c in channels]
@@ -95,23 +106,23 @@ _SURFACES = ("#FFFFFF", _C["surface"]["secondary"])
 @pytest.mark.parametrize(
     ("what", "colour", "minimum"),
     [
-        ("help text", _C["label"]["muted"], 4.5),
-        ("required asterisk", _C["brand"]["red"]["strong"], 4.5),
+        ("help text", _C["label"]["secondary"], 4.5),
+        ("required asterisk", _C["brand"]["red"]["ink"], 4.5),
         ("field edge", _C["outline"], 3.0),
     ],
 )
 def test_light_mode_colours_pass_wcag_aa(what: str, colour: str, minimum: float) -> None:
     """Each token the page draws with, on both light surfaces it sits on."""
     for surface in _SURFACES:
-        assert _ratio(colour, surface) >= minimum, f"{what} on {surface}"
+        assert _ratio(_over(colour, surface), surface) >= minimum, f"{what} on {surface}"
 
 
 def test_the_button_label_passes_wcag_aa() -> None:
     """White on the button's blue, and the page uses that blue."""
-    assert _ratio("#FFFFFF", _C["brand"]["blue"]["strong"]) >= 4.5
+    assert _ratio("#FFFFFF", _C["brand"]["blue"]["ink"]) >= 4.5
     page = render_html(walk(_colliding()))
-    assert "bg-brand-blue-strong" in page
-    assert "text-label-muted" in page and "border-outline" in page
+    assert "bg-brand-blue-ink" in page
+    assert "text-label-secondary" in page and "border-outline" in page
 
 
 def test_free_text_takes_its_own_direction() -> None:
@@ -119,5 +130,21 @@ def test_free_text_takes_its_own_direction() -> None:
     parser = argparse.ArgumentParser(prog="tool", description="כלי לדוגמה")
     parser.add_argument("--x", help="عربي")
     page = render_html(walk(parser))
-    assert '<p dir="auto" class="text-[14px]' in page
+    assert '<p dir="auto" class="text-[13px]' in page
     assert re.search(r'<p id="x-help" dir="auto"', page)
+
+
+def test_the_page_keeps_two_weights_and_three_sizes() -> None:
+    """Roboto in normal and bold, at 13, 17 and 36 px, as in sprezzature-ui.
+
+    The page once carried four weights and six sizes, from 12 to 28 px.
+    """
+    page = render_html(walk(_colliding()))
+    weights = set(
+        re.findall(
+            r"\bfont-(thin|extralight|light|normal|medium|semibold|bold|extrabold|black)\b", page
+        )
+    )
+    sizes = set(re.findall(r"\btext-\[(\d+)px\]", page))
+    assert weights <= {"normal", "bold"}
+    assert sizes <= {"13", "17", "36"}

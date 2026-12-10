@@ -119,6 +119,7 @@ def _network(
     monkeypatch: pytest.MonkeyPatch,
     version: str | None,
     failure: tuple[str, Exception] | None = None,
+    published_sha256: str | None = None,
 ) -> list[str]:
     """Fake the CDN (naming *version*) and the CLI download; record requests.
 
@@ -130,6 +131,8 @@ def _network(
         The release the CDN names; None makes every request fail.
     failure : tuple of (str, Exception), optional
         Raise this exception for URLs containing this text.
+    published_sha256 : str, optional
+        The checksum the release lists; by default the stand-in's own.
 
     Returns
     -------
@@ -165,9 +168,14 @@ def _network(
             raise failure[1]
         if request.full_url == tw.CDN:
             return _FakeResponse(f"{tw.CDN}/{version}")
+        import hashlib
         import sys
 
-        return _FakeResponse(request.full_url, f"#!{sys.executable}\n{STAND_IN_CLI}".encode())
+        binary = f"#!{sys.executable}\n{STAND_IN_CLI}".encode()
+        if request.full_url.endswith("/sha256sums.txt"):
+            digest = published_sha256 or hashlib.sha256(binary).hexdigest()
+            return _FakeResponse(request.full_url, f"{digest}  ./{tw.cli_name()}\n".encode())
+        return _FakeResponse(request.full_url, binary)
 
     monkeypatch.setattr(tw.urllib.request, "urlopen", urlopen)
     return calls
@@ -185,7 +193,7 @@ def test_only_the_classes_in_use_are_compiled() -> None:
     """The stylesheet holds the page's classes, plus those of extra content."""
     html = render_html(TREE, extra_content=['<div class="only-in-a-script"></div>'])
     style = html[html.index("<style>\n/*stand-in*/") : html.index("</style>")]
-    assert ".bg-brand-blue-strong{}" in style
+    assert ".bg-brand-blue-ink{}" in style
     assert ".only-in-a-script{}" in style
     assert ".grid-cols-12{}" not in style
 
@@ -231,8 +239,32 @@ def test_the_current_release_is_downloaded_once_and_used(
     assert (first.version, second.version) == ("3.9.2", "3.9.2")
     assert calls[0] == tw.CDN
     downloads = [c for c in calls if c.startswith(tw.CLI_RELEASES)]
-    assert downloads == [f"{tw.CLI_RELEASES}/v3.9.2/{tw.cli_name()}"]
+    assert downloads == [
+        f"{tw.CLI_RELEASES}/v3.9.2/{tw.cli_name()}",
+        f"{tw.CLI_RELEASES}/v3.9.2/sha256sums.txt",
+    ]
     assert (cache / "tailwind" / f"3.9.2-{tw.cli_name()}").exists()
+
+
+def test_a_binary_unlike_its_published_checksum_is_never_run(
+    cache: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """A download whose sha256 differs from the release's list is refused.
+
+    The binary was once executed as soon as GitHub answered, so a truncated
+    or substituted file would have run.
+
+    Parameters
+    ----------
+    cache : pathlib.Path
+        Fixture: an empty cache.
+    monkeypatch : pytest.MonkeyPatch
+        Fakes the network.
+    """
+    _network(monkeypatch, "3.9.2", published_sha256="0" * 64)
+    with pytest.raises(tw.TailwindUnavailable, match="sha256"):
+        tw.cli("3.9.2")
+    assert not list((cache / "tailwind").glob("3.9.2-*"))
 
 
 def test_without_network_the_newest_cached_release_is_used(

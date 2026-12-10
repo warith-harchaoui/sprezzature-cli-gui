@@ -88,11 +88,10 @@ def _unique_id(base: str, used: set[str]) -> str:
     return candidate
 
 
-#: Muted text: help lines, notes, the footer. ``label-muted`` rather than the
-#: design system's ``label-secondary``, whose light value (60 % grey) reads at
-#: 3.4:1 on white and 3.3:1 on the section grey, under the 4.5:1 WCAG AA asks
-#: of 13 px text.
-_MUTED = "text-label-muted dark:text-label-secondary-dark"
+#: Muted text: help lines, notes, the footer. ``label-secondary`` at 75 %, as
+#: in sprezzature-ui: the 60 % grey read at 3.4:1 on white and 3.3:1 on the
+#: section grey, under the 4.5:1 WCAG AA asks of 13 px text.
+_MUTED = "text-label-secondary dark:text-label-secondary-dark"
 
 
 def _field_html(action: dict[str, Any], prefix: str, used: set[str] | None = None) -> str:
@@ -123,7 +122,7 @@ def _field_html(action: dict[str, Any], prefix: str, used: set[str] | None = Non
     # so the word is there for a screen reader, and ``aria-required`` on the
     # control says the same thing to the browser.
     required_marker: str = (
-        ' <span class="text-brand-red-strong dark:text-brand-red-dark" '
+        ' <span class="text-brand-red-ink dark:text-brand-red-dark" '
         'aria-hidden="true">*</span><span class="sr-only"> (required)</span>'
         if required
         else ""
@@ -136,7 +135,7 @@ def _field_html(action: dict[str, Any], prefix: str, used: set[str] | None = Non
     described: str = f' aria-describedby="{_e(help_id)}"' if help_text else ""
     aria_required: str = ' aria-required="true"' if required else ""
     flag_block: str = (
-        f'<span class="ml-2 font-mono text-[12px] {_MUTED}">{_e(flag)}</span>'
+        f'<span class="ml-2 font-mono text-[13px] {_MUTED}">{_e(flag)}</span>'
         if action["flags"]
         else ""
     )
@@ -151,7 +150,7 @@ def _field_html(action: dict[str, Any], prefix: str, used: set[str] | None = Non
     )
     common_classes: str = (
         "mt-1 block w-full min-h-11 rounded-xl border border-outline "
-        "bg-white px-3 py-2 text-[15px] text-label-primary "
+        "bg-white px-3 py-2 text-[17px] text-label-primary "
         "focus:outline-none focus-visible:ring-2 "
         "focus-visible:ring-brand-blue focus-visible:ring-offset-2 "
         # The field is white on the section's grey, and its border is
@@ -273,8 +272,8 @@ def _field_html(action: dict[str, Any], prefix: str, used: set[str] | None = Non
 
     return (
         '<div class="mb-4">'
-        f'<label for="{_e(field_id)}" class="block text-[14px] '
-        'font-medium text-label-primary dark:text-label-primary-dark">'
+        f'<label for="{_e(field_id)}" class="block text-[13px] '
+        'font-normal text-label-primary dark:text-label-primary-dark">'
         f"{_e(label_text)}{required_marker}{flag_block}</label>"
         f"{body}{help_block}</div>"
     )
@@ -297,24 +296,24 @@ def _form_html(node: dict[str, Any], path: list[str], used: set[str] | None = No
     prefix: str = "_".join(path) if path else ""
     fields: str = "\n".join(_field_html(a, prefix, used) for a in node["actions"])
     if not fields:
-        fields = f'<p class="text-[14px] {_MUTED}">This sub-command takes no arguments.</p>'
+        fields = f'<p class="text-[13px] {_MUTED}">This sub-command takes no arguments.</p>'
     # The root form's description is already the page's standfirst, printed
     # in the <header> a few lines above it. Repeating it reads as a mistake,
     # because it is one. A sub-command's description is genuinely new
     # information at that point, so it stays.
     desc: str = (
-        f'<p dir="auto" class="mb-3 text-[14px] {_MUTED}">{_e(node["description"])}</p>'
+        f'<p dir="auto" class="mb-3 text-[13px] {_MUTED}">{_e(node["description"])}</p>'
         if node.get("description") and path
         else ""
     )
-    # ``brand-blue-strong``: white on the design system's ``brand-blue``
+    # ``brand-blue-ink``: white on the design system's ``brand-blue``
     # reads at 3.5:1, under the 4.5:1 a 15 px label needs.
     return (
         f'<form data-cli-form data-subcommand="{_e(_path_attr(path))}">'
         f"{desc}{fields}"
         f'<button type="button" data-cli-build class="mt-4 inline-flex '
         "min-h-11 items-center justify-center gap-2 rounded-full "
-        "bg-brand-blue-strong px-5 py-3 text-[15px] font-semibold text-white "
+        "bg-brand-blue-ink px-5 py-3 text-[17px] font-bold text-white "
         "hover:opacity-90 active:scale-[0.97] "
         "focus:outline-none focus-visible:ring-2 "
         "focus-visible:ring-brand-blue focus-visible:ring-offset-2 "
@@ -338,7 +337,7 @@ def _children_html(node: dict[str, Any], path: list[str], used: set[str] | None 
             # is intentional here: the agent's anti-pattern refusal
             # targets clickable ``<div>``/``<span>``, not real ``<summary>``.
             f'<summary class="flex min-h-11 cursor-pointer items-center '
-            "text-[16px] font-semibold text-label-primary "
+            "text-[17px] font-bold text-label-primary "
             "focus:outline-none focus-visible:ring-2 "
             "focus-visible:ring-brand-blue focus-visible:ring-offset-2 "
             'rounded-lg dark:text-label-primary-dark">'
@@ -423,7 +422,7 @@ def render_html(
     root_form: str = _form_html(tree, [], used) if tree["actions"] else ""
     sub_html: str = _children_html(tree, [], used)
     desc: str = (
-        f'<p dir="auto" class="text-[14px] {_MUTED}">{_e(tree["description"])}</p>'
+        f'<p dir="auto" class="text-[13px] {_MUTED}">{_e(tree["description"])}</p>'
         if tree.get("description")
         else ""
     )
@@ -554,17 +553,17 @@ document.querySelectorAll('[data-cli-build]').forEach((btn) => {
     body: str = (
         '<body class="min-h-screen bg-white text-black dark:bg-black dark:text-white">\n'
         '<main class="mx-auto max-w-3xl px-4 py-8">\n'
-        f'<header class="mb-6"><h1 class="text-[28px] font-semibold">{_e(tree["prog"])}</h1>{desc}</header>\n'
+        f'<header class="mb-6"><h1 class="text-[36px] font-bold">{_e(tree["prog"])}</h1>{desc}</header>\n'
         f"{root_form}\n"
         f"{sub_html}\n"
         '<section class="mt-8">\n'
-        '  <h2 class="text-[16px] font-semibold mb-2">Built command</h2>\n'
+        '  <h2 class="text-[17px] font-bold mb-2">Built command</h2>\n'
         '  <pre id="cli-out" aria-live="polite" class="rounded-2xl bg-surface-secondary p-4 '
         "font-mono text-[13px] text-label-primary dark:bg-surface-secondary-dark "
         'dark:text-label-primary-dark overflow-x-auto">'
         "(press Build command above)</pre>\n"
         "</section>\n"
-        f'<footer class="mt-8 text-[12px] {_MUTED}">\n'
+        f'<footer class="mt-8 text-[13px] {_MUTED}">\n'
         "  Generated by sprezzature-cli-gui. "
         "Wire the Build command output to your host "
         "(Tauri invoke / FastAPI SSE / Express / shell).\n"

@@ -64,7 +64,7 @@
 
   <header class="sticky top-0 z-30 border-b border-separator/40 bg-surface-primary/70 backdrop-blur-ultra dark:bg-surface-primary-dark/70">
     <div class="mx-auto flex w-full max-w-6xl items-center gap-3 px-4 py-3">
-      <a href="/" class="flex items-center gap-2 font-semibold">
+      <a href="/" class="flex items-center gap-2 font-bold">
         <span class="grid h-7 w-7 place-items-center rounded-lg bg-brand-blue text-white" aria-hidden="true">i</span>
         <span>imgconvert</span>
       </a>
@@ -85,7 +85,7 @@
         <ul class="flex gap-2 lg:flex-col" id="sidebar">
           <li>
             <button type="button" data-cmd="resize" aria-current="page"
-                    class="flex w-full items-center gap-3 rounded-lg bg-surface-secondary px-3 py-2 text-left font-medium dark:bg-surface-secondary-dark">
+                    class="flex w-full items-center gap-3 rounded-lg bg-surface-secondary px-3 py-2 text-left font-normal dark:bg-surface-secondary-dark">
               <span class="grid h-7 w-7 place-items-center rounded bg-brand-blue/15 text-brand-blue" aria-hidden="true">
                 <svg viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true"><path d="M3 3h7v7H3zM14 14h7v7h-7z"/></svg>
               </span>
@@ -94,7 +94,7 @@
           </li>
           <li>
             <button type="button" data-cmd="convert"
-                    class="flex w-full items-center gap-3 rounded-lg px-3 py-2 text-left font-medium hover:bg-surface-secondary dark:hover:bg-surface-secondary-dark">
+                    class="flex w-full items-center gap-3 rounded-lg px-3 py-2 text-left font-normal hover:bg-surface-secondary dark:hover:bg-surface-secondary-dark">
               <span class="grid h-7 w-7 place-items-center rounded bg-brand-green/15 text-brand-green" aria-hidden="true">
                 <svg viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true"><path d="M5 12h14M13 5l7 7-7 7"/></svg>
               </span>
@@ -103,7 +103,7 @@
           </li>
           <li>
             <button type="button" data-cmd="optimize"
-                    class="flex w-full items-center gap-3 rounded-lg px-3 py-2 text-left font-medium hover:bg-surface-secondary dark:hover:bg-surface-secondary-dark">
+                    class="flex w-full items-center gap-3 rounded-lg px-3 py-2 text-left font-normal hover:bg-surface-secondary dark:hover:bg-surface-secondary-dark">
               <span class="grid h-7 w-7 place-items-center rounded bg-brand-blue/15 text-brand-blue" aria-hidden="true">
                 <svg viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true"><circle cx="12" cy="12" r="9"/><path d="M9 12l2 2 4-4"/></svg>
               </span>
@@ -119,25 +119,25 @@
 
       <!-- Resize form -->
       <form id="form-resize" data-form="resize" class="rounded-2xl bg-surface-secondary p-5 dark:bg-surface-secondary-dark">
-        <h2 class="text-[17px] font-semibold">resize — change pixel dimensions</h2>
+        <h2 class="text-[17px] font-bold">resize — change pixel dimensions</h2>
         <div class="mt-4 grid gap-3 sm:grid-cols-2">
           <label class="block">
-            <span class="text-[13px] font-medium">Input path</span>
+            <span class="text-[13px] font-normal">Input path</span>
             <input name="input" type="text" required value="demo/input.png"
                    class="mt-1 w-full rounded-xl border border-separator bg-surface-primary px-3 py-2 dark:bg-surface-primary-dark">
           </label>
           <label class="block">
-            <span class="text-[13px] font-medium">Output path</span>
+            <span class="text-[13px] font-normal">Output path</span>
             <input name="output" type="text" required value="demo/output.png"
                    class="mt-1 w-full rounded-xl border border-separator bg-surface-primary px-3 py-2 dark:bg-surface-primary-dark">
           </label>
           <label class="block">
-            <span class="text-[13px] font-medium">Width (px)</span>
+            <span class="text-[13px] font-normal">Width (px)</span>
             <input name="width" type="number" min="1" required value="800"
                    class="mt-1 w-full rounded-xl border border-separator bg-surface-primary px-3 py-2 tabular-nums dark:bg-surface-primary-dark">
           </label>
           <label class="block">
-            <span class="text-[13px] font-medium">Height (px)</span>
+            <span class="text-[13px] font-normal">Height (px)</span>
             <input name="height" type="number" min="1" required value="600"
                    class="mt-1 w-full rounded-xl border border-separator bg-surface-primary px-3 py-2 tabular-nums dark:bg-surface-primary-dark">
           </label>
@@ -150,55 +150,55 @@
           </label>
         </div>
         <div class="mt-5 flex gap-2">
-          <button type="submit" class="min-h-11 flex-1 rounded-full bg-brand-blue px-4 font-semibold text-white">Run</button>
-          <button type="reset" class="min-h-11 rounded-full bg-surface-primary px-4 font-medium text-label-primary dark:bg-surface-primary-dark dark:text-label-primary-dark">Reset</button>
+          <button type="submit" class="min-h-11 flex-1 rounded-full bg-brand-blue px-4 font-bold text-white">Run</button>
+          <button type="reset" class="min-h-11 rounded-full bg-surface-primary px-4 font-normal text-label-primary dark:bg-surface-primary-dark dark:text-label-primary-dark">Reset</button>
         </div>
       </form>
 
       <!-- Convert form -->
       <form id="form-convert" data-form="convert" class="hidden rounded-2xl bg-surface-secondary p-5 dark:bg-surface-secondary-dark">
-        <h2 class="text-[17px] font-semibold">convert — change file format</h2>
+        <h2 class="text-[17px] font-bold">convert — change file format</h2>
         <div class="mt-4 grid gap-3 sm:grid-cols-2">
           <label class="block">
-            <span class="text-[13px] font-medium">Input path</span>
+            <span class="text-[13px] font-normal">Input path</span>
             <input name="input" type="text" required value="demo/input.png"
                    class="mt-1 w-full rounded-xl border border-separator bg-surface-primary px-3 py-2 dark:bg-surface-primary-dark">
           </label>
           <label class="block">
-            <span class="text-[13px] font-medium">Output path</span>
+            <span class="text-[13px] font-normal">Output path</span>
             <input name="output" type="text" required value="demo/output.webp"
                    class="mt-1 w-full rounded-xl border border-separator bg-surface-primary px-3 py-2 dark:bg-surface-primary-dark">
           </label>
           <fieldset class="sm:col-span-2">
-            <legend class="text-[13px] font-medium">Target format</legend>
+            <legend class="text-[13px] font-normal">Target format</legend>
             <div role="radiogroup" aria-label="Target format" class="mt-1 inline-flex w-full max-w-md rounded-full bg-surface-primary p-1 dark:bg-surface-primary-dark">
-              <label class="flex-1"><input type="radio" name="to" value="png" class="peer sr-only"><span class="block cursor-pointer rounded-full px-3 py-1.5 text-center text-[15px] font-medium peer-checked:bg-brand-blue peer-checked:text-white">PNG</span></label>
-              <label class="flex-1"><input type="radio" name="to" value="jpg" class="peer sr-only"><span class="block cursor-pointer rounded-full px-3 py-1.5 text-center text-[15px] font-medium peer-checked:bg-brand-blue peer-checked:text-white">JPG</span></label>
-              <label class="flex-1"><input type="radio" name="to" value="webp" class="peer sr-only" checked><span class="block cursor-pointer rounded-full px-3 py-1.5 text-center text-[15px] font-medium peer-checked:bg-brand-blue peer-checked:text-white">WebP</span></label>
+              <label class="flex-1"><input type="radio" name="to" value="png" class="peer sr-only"><span class="block cursor-pointer rounded-full px-3 py-1.5 text-center text-[17px] font-normal peer-checked:bg-brand-blue peer-checked:text-white">PNG</span></label>
+              <label class="flex-1"><input type="radio" name="to" value="jpg" class="peer sr-only"><span class="block cursor-pointer rounded-full px-3 py-1.5 text-center text-[17px] font-normal peer-checked:bg-brand-blue peer-checked:text-white">JPG</span></label>
+              <label class="flex-1"><input type="radio" name="to" value="webp" class="peer sr-only" checked><span class="block cursor-pointer rounded-full px-3 py-1.5 text-center text-[17px] font-normal peer-checked:bg-brand-blue peer-checked:text-white">WebP</span></label>
             </div>
           </fieldset>
           <label class="block sm:col-span-2">
-            <span class="text-[13px] font-medium">Quality <output for="quality" id="quality-out" class="ml-1 tabular-nums">85</output></span>
+            <span class="text-[13px] font-normal">Quality <output for="quality" id="quality-out" class="ml-1 tabular-nums">85</output></span>
             <input name="quality" id="quality" type="range" min="1" max="100" value="85" class="mt-2 w-full accent-brand-blue">
           </label>
         </div>
         <div class="mt-5 flex gap-2">
-          <button type="submit" class="min-h-11 flex-1 rounded-full bg-brand-blue px-4 font-semibold text-white">Run</button>
-          <button type="reset" class="min-h-11 rounded-full bg-surface-primary px-4 font-medium dark:bg-surface-primary-dark">Reset</button>
+          <button type="submit" class="min-h-11 flex-1 rounded-full bg-brand-blue px-4 font-bold text-white">Run</button>
+          <button type="reset" class="min-h-11 rounded-full bg-surface-primary px-4 font-normal dark:bg-surface-primary-dark">Reset</button>
         </div>
       </form>
 
       <!-- Optimize form -->
       <form id="form-optimize" data-form="optimize" class="hidden rounded-2xl bg-surface-secondary p-5 dark:bg-surface-secondary-dark">
-        <h2 class="text-[17px] font-semibold">optimize — shrink to target size</h2>
+        <h2 class="text-[17px] font-bold">optimize — shrink to target size</h2>
         <div class="mt-4 grid gap-3 sm:grid-cols-2">
           <label class="block sm:col-span-2">
-            <span class="text-[13px] font-medium">Input path</span>
+            <span class="text-[13px] font-normal">Input path</span>
             <input name="input" type="text" required value="demo/input.png"
                    class="mt-1 w-full rounded-xl border border-separator bg-surface-primary px-3 py-2 dark:bg-surface-primary-dark">
           </label>
           <label class="block">
-            <span class="text-[13px] font-medium">Max size (KB)</span>
+            <span class="text-[13px] font-normal">Max size (KB)</span>
             <input name="max-kb" type="number" min="1" required value="200"
                    class="mt-1 w-full rounded-xl border border-separator bg-surface-primary px-3 py-2 tabular-nums dark:bg-surface-primary-dark">
           </label>
@@ -218,8 +218,8 @@
           </label>
         </div>
         <div class="mt-5 flex gap-2">
-          <button type="submit" class="min-h-11 flex-1 rounded-full bg-brand-blue px-4 font-semibold text-white">Run</button>
-          <button type="reset" class="min-h-11 rounded-full bg-surface-primary px-4 font-medium dark:bg-surface-primary-dark">Reset</button>
+          <button type="submit" class="min-h-11 flex-1 rounded-full bg-brand-blue px-4 font-bold text-white">Run</button>
+          <button type="reset" class="min-h-11 rounded-full bg-surface-primary px-4 font-normal dark:bg-surface-primary-dark">Reset</button>
         </div>
       </form>
 
@@ -228,7 +228,7 @@
 
       <section aria-label="Output log" class="rounded-2xl bg-surface-secondary p-4 dark:bg-surface-secondary-dark">
         <div class="flex items-center justify-between">
-          <h2 class="text-[15px] font-semibold">Log</h2>
+          <h2 class="text-[17px] font-bold">Log</h2>
           <span id="status" class="text-[13px] text-label-secondary dark:text-label-secondary-dark" role="status" aria-live="polite">Idle</span>
         </div>
         <pre id="log" class="mt-2 max-h-72 min-h-24 overflow-y-auto rounded-xl bg-surface-primary p-3 font-mono text-[13px] leading-relaxed dark:bg-surface-primary-dark"></pre>

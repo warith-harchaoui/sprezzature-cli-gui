@@ -40,6 +40,7 @@ Warith HARCHAOUI <warithmetics@deraison.ai>
 
 from __future__ import annotations
 
+import hashlib
 import http.client
 import json
 import os
@@ -72,31 +73,30 @@ _FETCH_ERRORS = (OSError, http.client.HTTPException)
 #: The sprezzature-ui semantic colour tokens the page's classes name. An
 #: unknown token compiles to nothing (the "Build command" button once went
 #: white on transparent), so the compiled CSS must know them. Values match
-#: sprezzature-ui's stack-tailwind.md, except the four this page adds where a
-#: design-system value fails WCAG AA in light mode (ratios measured on white
-#: and on the section grey #F2F2F7):
+#: sprezzature-ui's stack-tailwind.md, ``ink`` tones and the 75 % secondary
+#: label included, so that both bricks carry text on the same colours (ratios
+#: measured on white and on the section grey #F2F2F7):
 #:
-#: * ``brand-blue-strong`` #0066CC: white text on it reads at 5.6:1, against
-#:   3.5:1 on ``brand-blue``;
-#: * ``brand-red-strong`` #C4161C: the required asterisk at 5.4:1, against
-#:   3.2:1;
-#: * ``label-muted`` #60606B: help text at 5.6:1, against 3.3:1 for
-#:   ``label-secondary``;
-#: * ``outline`` #7C7C80: a field's edge at 3.7:1 (4.1:1 on the dark
+#: * ``brand-blue-ink`` #0073E9, the button blue of deraison.ai: white text on
+#:   it reads at 4.5:1, against 3.5:1 on ``brand-blue``;
+#: * ``brand-red-ink`` #E00005: the required asterisk at 4.5:1 or more,
+#:   against 3.2:1;
+#: * ``label-secondary`` at 75 % rather than 60 %: help text at 4.5:1 or
+#:   more, against 3.3:1;
+#: * ``outline`` #7C7C80, the one token this page adds: a field's edge at 3.7:1 (4.1:1 on the dark
 #:   section), against 2.2:1 for ``separator``, which also has no dark value.
 THEME: dict[str, object] = {
     "extend": {
         "colors": {
             "brand": {
-                "blue": {"DEFAULT": "#0088FF", "dark": "#0091FF", "strong": "#0066CC"},
-                "red": {"DEFAULT": "#FF383C", "dark": "#FF4245", "strong": "#C4161C"},
+                "blue": {"DEFAULT": "#0088FF", "dark": "#0091FF", "ink": "#0073E9"},
+                "red": {"DEFAULT": "#FF383C", "dark": "#FF4245", "ink": "#E00005"},
             },
             "label": {
                 "primary": "#000000",
                 "primary-dark": "#FFFFFF",
-                "secondary": "rgba(60,60,67,0.6)",
+                "secondary": "rgba(60,60,67,0.75)",
                 "secondary-dark": "rgba(235,235,245,0.6)",
-                "muted": "#60606B",
             },
             "surface": {"secondary": "#F2F2F7", "secondary-dark": "#1C1C1E"},
             "separator": "rgba(60,60,67,0.36)",
@@ -317,13 +317,43 @@ def cli(version: str, offline: bool = False) -> Path | None:
     partial = target.with_name(target.name + ".part")
     try:
         with urllib.request.urlopen(request, timeout=CLI_TIMEOUT_SECONDS) as response:  # noqa: S310
-            partial.write_bytes(response.read())
+            payload = response.read()
+        expected = _published_sha256(version, name)
     except _FETCH_ERRORS as exc:
-        partial.unlink(missing_ok=True)
         raise TailwindUnavailable(_why(url, exc)) from exc
+    actual = hashlib.sha256(payload).hexdigest()
+    if actual != expected:
+        raise TailwindUnavailable(
+            f"{url} does not match the sha256 its release publishes "
+            f"({actual[:12]}… against {expected[:12]}…); it was not run"
+        )
+    partial.write_bytes(payload)
     partial.chmod(0o755)
     partial.replace(target)
     return target
+
+
+def _published_sha256(version: str, name: str) -> str:
+    """The sha256 that release ``version`` publishes for the binary ``name``.
+
+    Every Tailwind release carries a ``sha256sums.txt``. A binary is run only
+    when its bytes match it, so a truncated or substituted download never
+    executes.
+
+    Raises
+    ------
+    OSError
+        When the file cannot be fetched or does not list ``name``.
+    """
+    url = f"{CLI_RELEASES}/v{version}/sha256sums.txt"
+    request = urllib.request.Request(url, headers={"User-Agent": "sprezzature-cli-gui"})
+    with urllib.request.urlopen(request, timeout=TIMEOUT_SECONDS) as response:  # noqa: S310
+        listing = response.read(1 << 16).decode("ascii", "replace")
+    for line in listing.splitlines():
+        parts = line.split()
+        if len(parts) == 2 and parts[1].lstrip("*./") == name:
+            return parts[0].lower()
+    raise OSError(f"{url} lists no checksum for {name}")
 
 
 def _resolve(offline: bool) -> tuple[str, Path]:

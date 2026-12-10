@@ -14,11 +14,12 @@ Found on 2026-12-10 by running hostile parsers, help texts, paths and HTTP bodie
 - `POST /v1/render` and `POST /v1/audit` refuse a tree that is not the walker's shape with a 400 that names the place (a `flags` string rendered a field for the flag `-`; a tree nested 3000 levels deep and a malformed audit schema answered 500). Limits are 32 levels, 5000 actions and a 5 MB page (413).
 - The worked demo's `POST /run` runs the CLI only for its own page: `Host` and `Origin` must be the loopback address it serves and the body must be JSON, since a `text/plain` POST from another website needs no CORS (Cross-Origin Resource Sharing) preflight. `args` must be a list of strings.
 - A closed pipe on the generator's output (`| true`) no longer prints `BrokenPipeError`.
+- The standalone Tailwind binary runs only when its sha256 matches the `sha256sums.txt` its release publishes; a truncated or substituted download was executed as soon as GitHub answered. `test_a_binary_unlike_its_published_checksum_is_never_run`.
 
 ### Changed
 
 - Accessibility of the generated page: unique field ids (sub-command `a` with `--b-c` and `a_b` with `--c` shared one), `aria-required` and a hidden "(required)" on required fields, `aria-describedby` from a field to its help, `aria-live` on the built line, `dir="auto"` on help and descriptions, and no smooth scroll under `prefers-reduced-motion`.
-- Light-mode contrast reaches WCAG (Web Content Accessibility Guidelines) AA, through tokens added where a design-system value fails: `label-muted` #60606B for help text (was 3.3:1, now 5.6:1 on the section grey), `brand-blue-strong` #0066CC behind the button's white label (3.5:1, now 5.6:1), `brand-red-strong` #C4161C for the required asterisk, and `outline` #7C7C80 for a field's edge (2.2:1, now 3.7:1, and visible in dark mode).
+- Light-mode contrast reaches WCAG (Web Content Accessibility Guidelines) AA on the colours sprezzature-ui carries text with: `brand-blue-ink` #0073E9 (the button blue of deraison.ai, white on it at 4.5:1), `brand-red-ink` #E00005 for the required asterisk, `label-secondary` at 75 % for help text, and `outline` #7C7C80 for a field's edge (3.7:1). The page keeps Roboto in normal and bold, at 13, 17 and 36 px, as sprezzature-ui does; it carried four weights and six sizes. `tests/test_the_page_reads_for_every_visitor.py` measures each ratio after compositing the translucent grey, and holds the weights and sizes.
 - `render_html`'s title defaults to the program name, as on the command line; it was "CLI GUI". `POST /v1/render` takes `prog` and `offline`, and `POST /v1/audit` takes `prog`, the options the two commands already had; the MCP tools inherit them.
 
 ### Added
