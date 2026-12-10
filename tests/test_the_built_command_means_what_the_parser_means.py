@@ -88,6 +88,7 @@ class _Fields(HTMLParser):
                 "data-cli-count",
                 "data-cli-multi",
                 "data-cli-repeat",
+                "data-cli-attach",
             ):
                 if key in a:
                     field[key] = a[key]
@@ -223,6 +224,7 @@ def _script_fields(form: dict[str, Any], edits: dict[str, Any]) -> list[dict[str
                 "count": "data-cli-count" in field,
                 "multi": "data-cli-multi" in field,
                 "repeat": "data-cli-repeat" in field,
+                "attach": "data-cli-attach" in field,
             }
         )
     return fields

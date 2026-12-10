@@ -162,6 +162,9 @@ def _field_html(action: dict[str, Any], prefix: str, used: set[str] | None = Non
     )
     attrs: str = f'id="{_e(field_id)}" name="{_e(field_name)}"{described}'
     multi_attrs: str = ""
+    if action.get("attach") and action["flags"]:
+        # GNU ``--color[=WHEN]``: the value has to be joined to the flag.
+        attrs += " data-cli-attach"
     if multi:
         multi_attrs = " data-cli-multi" + (" data-cli-repeat" if action.get("multiple") else "")
 
@@ -471,6 +474,7 @@ const addFields = (parts, fields) => {
       const values = (f.value || '').split('\\n').map((v) => v.trim()).filter(Boolean);
       if (!values.length) continue;
       if (!f.flag.startsWith('-')) parts.push(...values.map(escape));
+      else if (f.attach) values.forEach((v) => parts.push(f.flag + '=' + escape(v)));
       else if (f.repeat) values.forEach((v) => parts.push(f.flag, escape(v)));
       else parts.push(f.flag, ...values.map(escape));
       continue;
@@ -483,7 +487,8 @@ const addFields = (parts, fields) => {
       for (let i = 0; i < n; i += 1) parts.push(f.flag);
       continue;
     }
-    if (f.flag.startsWith('-')) parts.push(f.flag, escape(value));
+    if (f.attach) parts.push(f.flag + '=' + escape(value));
+    else if (f.flag.startsWith('-')) parts.push(f.flag, escape(value));
     else parts.push(escape(value));
   }
   return parts;
@@ -501,6 +506,7 @@ const fieldsOf = (form) => [...form.querySelectorAll('[data-cli-flag]')].map((el
   count: el.hasAttribute('data-cli-count'),
   multi: el.hasAttribute('data-cli-multi'),
   repeat: el.hasAttribute('data-cli-repeat'),
+  attach: el.hasAttribute('data-cli-attach'),
 }));
 
 const forms = [...document.querySelectorAll('[data-cli-form]')];

@@ -146,6 +146,13 @@ def _run_help(cmdline: str) -> str:
             parts,
             capture_output=True,
             text=True,
+            # Help text in Latin-1 or any other non-UTF-8 encoding raised
+            # UnicodeDecodeError from inside subprocess, a traceback rather
+            # than a page. A replaced byte costs one glyph in a help line.
+            errors="replace",
+            # A tool that reads its standard input would otherwise wait on the
+            # terminal until the timeout.
+            stdin=sp.DEVNULL,
             timeout=HELP_TIMEOUT_S,
             check=False,
         )
@@ -296,10 +303,21 @@ def _parse_option_line(line: str, help_continuation: str = "") -> dict[str, Any]
     # repeatable flag with a trailing ellipsis (``-v, --verbose...``);
     # strip it so it doesn't end up baked into the dest/flag name.
     flag_tokens: list[str] = []
+    # GNU writes the value into the flag: ``--output=FILE``, or
+    # ``--color[=WHEN]`` when it is optional. Read as a whole token, the flag
+    # was ``--output=FILE``, with no metavar, so a checkbox that built a flag
+    # no parser accepts. The value is split off, and the page joins it back
+    # with ``=``, the one spelling an optional value accepts.
+    attached: str | None = None
+    attached_flag: str | None = None
     for piece in flags_fragment.split(","):
         token: str = piece.strip().split()[0] if piece.strip() else ""
         if token.endswith("..."):
             token = token[:-3]
+        if token.startswith("-") and "=" in token:
+            name, _, value = token.partition("=")
+            name = name.rstrip("[")
+            attached, attached_flag, token = value.strip("[]<>()"), name, name
         if token.startswith("-"):
             flag_tokens.append(token)
     if not flag_tokens:
@@ -310,14 +328,24 @@ def _parse_option_line(line: str, help_continuation: str = "") -> dict[str, Any]
     # ``--input PATH`` → metavar = "PATH". Lower-cased becomes our
     # candidate dest. If no metavar is present, fall back to the
     # longest flag with its leading dashes stripped.
-    metavar: str | None = None
+    metavar: str | None = attached
     after_flags: str = flags_fragment.split()[-1] if " " in flags_fragment else ""
-    if after_flags and not after_flags.startswith("-") and after_flags not in flag_tokens:
+    if (
+        attached is None
+        and after_flags
+        and not after_flags.startswith("-")
+        and after_flags not in flag_tokens
+    ):
         # Strip whichever bracket style wraps it: "<CODE>" (clap),
         # "[FILE]" (argparse optionals), "(PATH)". strip() removes any
         # of these characters from both ends, so a mismatched pair
         # (the "<" without its ">" showing up alone) is handled too.
         metavar = after_flags.strip("[]<>()")
+    if attached_flag is not None:
+        # The flag that carries ``=`` leads, since ``-o=FILE`` would be read
+        # by getopt as the value ``=FILE``.
+        flag_tokens.remove(attached_flag)
+        flag_tokens.insert(0, attached_flag)
 
     longest: str = max(flag_tokens, key=len)
     dest: str = longest.lstrip("-").replace("-", "_")
@@ -328,7 +356,7 @@ def _parse_option_line(line: str, help_continuation: str = "") -> dict[str, Any]
         kind = "int"
     elif metavar and metavar.upper() in ("FLOAT", "NUMBER"):
         kind = "float"
-    elif metavar and metavar.upper() in ("PATH", "FILE", "FILENAME", "DIR"):
+    elif metavar and metavar.upper() in ("PATH", "FILE", "FILENAME", "DIR", "DIRECTORY"):
         kind = "file"
     elif not metavar:
         # No metavar usually means a boolean flag.
@@ -360,7 +388,7 @@ def _parse_option_line(line: str, help_continuation: str = "") -> dict[str, Any]
 
     required: bool = bool(RE_REQUIRED_HINT.search(full_help))
 
-    return {
+    action: dict[str, Any] = {
         "dest": dest,
         "flags": flag_tokens,
         "kind": kind,
@@ -371,6 +399,65 @@ def _parse_option_line(line: str, help_continuation: str = "") -> dict[str, Any]
         "nargs": None,
         "metavar": metavar,
     }
+    if attached is not None:
+        action["attach"] = True
+    return action
+
+
+#: One positional row: a bare name (argparse), ``<NAME>`` (clap, required)
+#: or ``[NAME]`` (clap, optional), an optional ``...`` for "several", then
+#: the help after two or more spaces.
+RE_POSITIONAL_LINE: re.Pattern[str] = re.compile(
+    r"^(\s{2,})([<\[]?)([A-Za-z_][\w.-]*)[>\]]?(\.\.\.)?(?:\s{2,}(.*))?$"
+)
+
+
+def _parse_positionals_section(section: str | None) -> list[dict[str, Any]]:
+    """
+    Walk a positional-arguments section into one action per argument.
+
+    The options parser was used here before, and it only knows lines that
+    start with ``-``: every positional of every ``--from-help`` page was
+    dropped. argparse lists its sub-commands in this section too, as a
+    ``{a,b}`` line with the names indented under it; those are skipped, since
+    the sub-command walk reads them.
+    """
+    if not section:
+        return []
+    out: list[dict[str, Any]] = []
+    sub_indent: int | None = None
+    for line in section.splitlines():
+        if not line.strip():
+            continue
+        indent = len(line) - len(line.lstrip())
+        if line.lstrip().startswith("{"):
+            sub_indent = indent
+            continue
+        if sub_indent is not None and indent > sub_indent:
+            continue
+        sub_indent = None
+        m = RE_POSITIONAL_LINE.match(line)
+        if m is None:
+            if out and indent > 2:
+                out[-1]["help"] = (out[-1]["help"] + " " + line.strip()).strip()
+            continue
+        _, bracket, name, ellipsis, help_text = m.groups()
+        out.append(
+            {
+                "dest": name.lower().replace("-", "_"),
+                "flags": [],
+                "kind": "file"
+                if name.upper() in ("PATH", "FILE", "FILENAME", "DIR", "DIRECTORY")
+                else "text",
+                "choices": None,
+                "required": bracket == "<",
+                "default": None,
+                "help": (help_text or "").strip(),
+                "nargs": "*" if ellipsis else None,
+                "metavar": name,
+            }
+        )
+    return out
 
 
 def _parse_options_section(section: str | None) -> list[dict[str, Any]]:
@@ -515,7 +602,7 @@ def walk_from_help(
         description = before_usage or after_text
 
     options: list[dict[str, Any]] = _parse_options_section(_section(help_text, RE_OPTIONS_HEADER))
-    positionals: list[dict[str, Any]] = _parse_options_section(
+    positionals: list[dict[str, Any]] = _parse_positionals_section(
         _section(help_text, RE_POSITIONAL_HEADER)
     )
     commands_raw: list[tuple[str, str]] = _parse_commands_section(
