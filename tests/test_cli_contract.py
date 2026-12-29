@@ -16,13 +16,16 @@ from __future__ import annotations
 
 import json
 import re
+import subprocess
+import sys
 from pathlib import Path
 
 import click
 import pytest
 from click.testing import CliRunner
+from os_helper import envelope as _envelope
 
-from sprezzature_cli_gui import _contract, _envelope, audit_cli
+from sprezzature_cli_gui import _contract, audit_cli
 from sprezzature_cli_gui import cli as generator
 
 REPO = Path(__file__).resolve().parents[1]
@@ -131,3 +134,19 @@ def test_no_command_offers_json_as_a_format_choice() -> None:
     pattern = re.compile(r"Choice\(\s*\[[^\]]*[\"']json[\"']", re.S)
     sources = [*REPO.glob("sprezzature_cli_gui/**/*.py"), *REPO.glob("scripts/*.py")]
     assert [str(p) for p in sources if pattern.search(p.read_text(encoding="utf-8"))] == []
+
+
+def test_the_envelope_comes_from_os_helper_and_stays_light() -> None:
+    """No copy of the envelope is left, and the CLI imports pull neither requests nor yaml."""
+    assert not (REPO / "sprezzature_cli_gui" / "_envelope.py").exists()
+    probe = (
+        "import sys\n"
+        "import sprezzature_cli_gui.cli, sprezzature_cli_gui._contract\n"
+        "heavy = sorted(m for m in sys.modules if m.split('.')[0] in ('requests', 'yaml'))\n"
+        "print('os_helper.envelope' in sys.modules, heavy)\n"
+    )
+    done = subprocess.run(
+        [sys.executable, "-c", probe], cwd=REPO, capture_output=True, text=True, check=False
+    )
+    assert done.returncode == 0, done.stderr[-2000:]
+    assert done.stdout.strip() == "True []"

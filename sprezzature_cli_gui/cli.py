@@ -24,8 +24,9 @@ import sys
 from pathlib import Path
 
 import click
+from os_helper import envelope as _envelope
 
-from sprezzature_cli_gui import _contract, _envelope
+from sprezzature_cli_gui import _contract
 from sprezzature_cli_gui._generate import build_tree, render, write
 
 #: Shown under the options. Completion is click's, and nobody finds it by

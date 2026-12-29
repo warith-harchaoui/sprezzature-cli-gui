@@ -51,6 +51,9 @@ MEASURED: dict[str, tuple[str, ...]] = {
     'mcp': ('3.10', '3.11', '3.12', '3.13', '3.14', '3.15'),
     'typer': ('3.10', '3.11', '3.12', '3.13', '3.14', '3.15'),
     'uvicorn': ('3.10', '3.11', '3.12', '3.13', '3.14', '3.15'),
+    # Added 2026-12-29 with the dependency (lot 7, the shared envelope).
+    # 4.4.0 declares `>=3.10` and no ceiling.
+    'os-helper': ('3.10', '3.11', '3.12', '3.13', '3.14', '3.15'),
 }
 
 

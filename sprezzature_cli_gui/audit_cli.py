@@ -16,8 +16,9 @@ from __future__ import annotations
 from pathlib import Path
 
 import click
+from os_helper import envelope as _envelope
 
-from sprezzature_cli_gui import _contract, _envelope
+from sprezzature_cli_gui import _contract
 from sprezzature_cli_gui._generate import build_tree
 from sprezzature_cli_gui.audit import audit
 

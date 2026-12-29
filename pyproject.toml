@@ -41,8 +41,16 @@ dependencies = [
     "fastapi>=0.115",
     "uvicorn[standard]>=0.30",
     "fastapi-mcp>=0.3",
+    # The one ceiling left, measured on 2026-12-29. fastapi-mcp 0.4.0, its
+    # latest release, crashes on mcp 2.4.1 (`Server.__init__() takes 2
+    # positional arguments but 3 were given`). mcp 2.4 also pulls
+    # cryptography 51, which has no wheel for macOS x86_64 and fails to build
+    # there.
     "mcp<2.0",
     "typer>=0.12",
+    # The command line takes its envelope `{ok, data, error}` from
+    # `os_helper.envelope` since lot 7, which first ships in 4.4.0.
+    "os-helper>=4.4.0",
 ]
 
 [project.optional-dependencies]
