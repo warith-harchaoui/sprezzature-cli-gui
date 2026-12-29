@@ -75,7 +75,7 @@ def test_the_render_route_takes_every_option_of_the_command_line() -> None:
     shell_only = {"spec", "from_help", "out", "json_"}
     cli_options = {p.name for p in cli_main.params} - shell_only - {"version", "help"}
     assert cli_options <= set(api.RenderRequest.model_fields)
-    audit_options = {p.name for p in audit_main.params} - {"spec", "page", "fmt"}
+    audit_options = {p.name for p in audit_main.params} - {"spec", "page", "fmt", "as_json"}
     audit_options -= {"version", "help"}
     assert audit_options <= set(api.AuditRequest.model_fields)
 

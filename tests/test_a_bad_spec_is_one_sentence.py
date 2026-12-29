@@ -39,8 +39,9 @@ def _run(module: str, *args: str, cwd: Path) -> subprocess.CompletedProcess[str]
 
 
 def _assert_one_sentence(done: subprocess.CompletedProcess[str], expected: str) -> None:
-    """Exit 1, the expected words, and no traceback."""
-    assert done.returncode == 1, done.stderr
+    """Exit 1 (2 for the audit, which answers as grep), the words, no traceback."""
+    code = 2 if AUDIT in done.args else 1
+    assert done.returncode == code, done.stderr
     assert "Traceback" not in done.stderr, done.stderr
     assert expected in done.stderr, done.stderr
 

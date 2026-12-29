@@ -105,7 +105,7 @@ is and never calls it, because calling a Click command or a Typer app runs it.
 | `--title TEXT` | The page `<title>`. Defaults to the program name. |
 | `--prog TEXT` | Override the program name in the page and in the built command line. The name a Click group or a Typer app reports (a function name, or `cli` for a multi-command Typer app) is rarely the installed command name. |
 | `--offline` | Compile with the newest Tailwind already cached, without asking `cdn.tailwindcss.com` which release is current. An empty cache exits with status 1. |
-| `--json` | Print the walked parser tree as JSON (JavaScript Object Notation, a text format in which programs store data as named fields, like {"name": "Ada"}) instead of HTML. |
+| `--json` | Print the walked parser tree as JSON (JavaScript Object Notation, a text format in which programs store data as named fields, like {"name": "Ada"}) instead of HTML. On stdout the tree sits in one envelope, `{"ok": true, "data": <tree>, "error": null}`; the `--out` file holds the bare tree. |
 | `-V`/`--version`, `-h`/`--help` | Version and help. |
 
 A spec that cannot be found, imported or walked exits with status 1 and one sentence on
@@ -139,12 +139,14 @@ the same `SPEC` and the page, and reports five kinds of disagreement:
 
 ```bash
 sprezzature-cli-gui-audit mytool.cli:build_parser gui.html
-sprezzature-cli-gui-audit mytool.cli:build_parser gui.html --format json --prog mytool
+sprezzature-cli-gui-audit mytool.cli:build_parser gui.html --json --prog mytool
 ```
 
-It exits 0 when the page covers the CLI and 1 when there is at least one finding. A
-`PAGE` that is not a file also exits 1, with a message. `--prog` has the same meaning
-as for the generator; `--format` is `text` (default) or `json`.
+It exits 0 when the page covers the CLI and 1 when there is at least one finding. An
+audit that cannot run (a `PAGE` that is not a file, a bad spec) exits 2 with one
+`Error:` line. `--prog` has the same meaning as for the generator. `--json` prints
+one envelope, `{"ok": true, "data": {...}, "error": null}`, with `ok` true even when
+the audit finds faults. `--format json` is refused since 1.9.0.
 
 ## Library
 

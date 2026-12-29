@@ -66,7 +66,7 @@ sprezzature-cli-gui --from-help "mytool --some-global-flag" --out gui.html
 
 ```sh
 sprezzature-cli-gui mypkg.cli:build_parser --json | python -m json.tool
-# Useful when debugging why a flag rendered as the wrong field kind, or when
+# One envelope, {"ok": true, "data": <the tree>, "error": null}. Useful when debugging why a flag rendered as the wrong field kind, or when
 # piping the tree into a different renderer (a Tauri app's own template, say).
 ```
 
@@ -93,8 +93,8 @@ es.onmessage = (e) => console.log(e.data);
 ```sh
 sprezzature-cli-gui-audit mypkg.cli:build_parser dist/index.html
 # Prints one line per finding, then exits 1; prints "The page covers the CLI."
-# and exits 0 when nothing has drifted. --format json gives
-# {"findings_total": n, "findings": [{"rule", "subject", "message"}, ...]}.
+# and exits 0 when nothing has drifted, 2 when the audit cannot run. --json gives
+# {"ok": true, "data": {"findings_total": n, "findings": [...]}, "error": null}.
 ```
 
 ## The HTTP API, with a tree walked locally
@@ -102,7 +102,7 @@ sprezzature-cli-gui-audit mypkg.cli:build_parser dist/index.html
 ```sh
 uvicorn sprezzature_cli_gui.api:app --port 8000 &
 curl -s localhost:8000/v1/example                    # the shape to copy
-sprezzature-cli-gui mypkg.cli:build_parser --json > tree.json
+sprezzature-cli-gui mypkg.cli:build_parser --json --out tree.json   # the bare tree
 python -c "import json; print(json.dumps({'tree': json.load(open('tree.json')), 'title': 'My Tool'}))" \
   | curl -s -X POST localhost:8000/v1/render -H 'content-type: application/json' -d @- > gui.html
 # The server takes the tree, never a module:factory spec: importing a module

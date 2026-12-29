@@ -83,10 +83,11 @@ def test_generate_gui_from_argparse_spec() -> None:
 
 
 def test_messages_name_the_installed_command(tmp_path: Path) -> None:
-    """stderr speaks as ``sprezzature-cli-gui``, the command the person typed.
+    """stderr never names a command nobody ran.
 
     Both messages were prefixed ``cli_to_gui:``, the script's name before the
-    package existed, so an error named a command nobody had run.
+    package existed, so an error named a command nobody had run. Since lot 7
+    (1.9.0) a failure is the suite's one line, ``Error: <type>: <message>``.
     """
     from click.testing import CliRunner
 
@@ -95,7 +96,7 @@ def test_messages_name_the_installed_command(tmp_path: Path) -> None:
     runner = CliRunner()
     failed = runner.invoke(main, ["no_such_module_here:factory"])
     assert failed.exit_code == 1
-    assert "sprezzature-cli-gui: " in failed.output
+    assert "Error: GenerationError: " in failed.output
     assert "cli_to_gui" not in failed.output
 
     spec = tmp_path / "tool.py"

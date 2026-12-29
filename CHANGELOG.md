@@ -1,5 +1,34 @@
 # Changelog
 
+## [1.9.0] — 2026-12-29
+
+### Changed (breaking)
+
+The command-line contract of the suite (lot 7, decided on 2026-12-28) now
+holds for both commands. stdout carries the result alone. JSON is one
+envelope, `{"ok": true, "data": <result>, "error": null}`, asked for with
+`--json`.
+
+- `sprezzature-cli-gui SPEC --json` prints the walked tree inside the envelope,
+  in `data`. With `--out`, the file still holds the bare tree.
+- `sprezzature-cli-gui-audit --format json` → `--json`, the report in `data`.
+  `ok` stays `true` when the audit finds faults; the exit code still says 1.
+  `--format json` now fails with a message that names `--json`.
+- `sprezzature-cli-gui-audit` exits 2 when it cannot run (a page that is not a
+  file, a bad spec), where it exited 1 like a finding. A build gate that
+  tested for a non-zero code behaves as before.
+- A failure from outside the code prints the suite's one line,
+  `Error: <type>: <message>`, in place of `sprezzature-cli-gui: <message>`.
+  Under `--json`, stdout holds `{"ok": false, "data": null, "error": {...}}`.
+  Ctrl-C exits 130. Any other exception keeps its traceback, since it is a bug.
+
+### Added
+
+- `sprezzature_cli_gui/_envelope.py`, the envelope module shared by the suite,
+  copied byte for byte. `sprezzature_cli_gui/_contract.py` gives a command
+  that is not a group the same rules. `tests/test_cli_contract.py` guards the
+  contract.
+
 ## [1.8.0] — 2026-12-10
 
 ### Fixed

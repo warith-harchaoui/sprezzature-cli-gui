@@ -46,7 +46,7 @@ the command line.
 |---|---|---|
 | `sprezzature-cli-gui SPEC` | CLI | "Make a form for this Python CLI": imports `module:factory` and walks the argparse, Click or Typer parser. |
 | `sprezzature-cli-gui --from-help "CMD"` | CLI | "Make a form for this CLI I cannot import" (Go, Rust, Node, a binary): parses `CMD --help`. |
-| `sprezzature-cli-gui SPEC --json` | CLI | "Show me what was read from this parser": the schema tree, without HTML. |
+| `sprezzature-cli-gui SPEC --json` | CLI | "Show me what was read from this parser": the schema tree, without HTML, in the envelope's `data`. |
 | `sprezzature-cli-gui-audit SPEC PAGE` | CLI | "Does this generated page still cover the CLI?": five rules, exit 1 on any finding. |
 | `walk`, `render_html`, `audit` | Library | The same three jobs from Python, in the caller's process. |
 | `health` | MCP / HTTP (HyperText Transfer Protocol, the request-and-reply exchange a browser makes for each page) `GET /health` | "Is the server up?" Only for diagnosing a connection. |

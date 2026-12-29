@@ -13,17 +13,23 @@ Author
 
 from __future__ import annotations
 
-import json
-import sys
 from pathlib import Path
 
 import click
 
-from sprezzature_cli_gui._generate import GenerationError, build_tree
+from sprezzature_cli_gui import _contract, _envelope
+from sprezzature_cli_gui._generate import build_tree
 from sprezzature_cli_gui.audit import audit
 
 
+class _Audit(_contract.Command):
+    """A yes/no check: 0 covered, 1 faults found, 2 could not run, as grep."""
+
+    exit_code_on_failure = 2
+
+
 @click.command(
+    cls=_Audit,
     context_settings={"help_option_names": ["-h", "--help"]},
     help=(
         "Check that a generated GUI still covers the command-line tool it was "
@@ -34,9 +40,10 @@ from sprezzature_cli_gui.audit import audit
         "Examples:\n\n"
         "  \b\n"
         "  sprezzature-cli-gui-audit mytool.cli:build_parser gui.html\n"
-        "  sprezzature-cli-gui-audit pkg.mod:factory gui.html --format json\n\n"
+        "  sprezzature-cli-gui-audit pkg.mod:factory gui.html --json\n\n"
         "Exits 1 when the page and the parser disagree, so it gates a build "
-        "the way the lint half of every other brick does.\n\n"
+        "the way the lint half of every other brick does, and 2 when the "
+        "audit could not run (a bad spec, an unreadable page).\n\n"
         "⭐️ on GitHub: https://github.com/warith-harchaoui/sprezzature-cli-gui"
     ),
 )
@@ -52,50 +59,45 @@ from sprezzature_cli_gui.audit import audit
         "console-script name."
     ),
 )
+# JSON is --json since lot 7 (2026-12-28); --format names it when asked.
 @click.option(
     "--format",
     "fmt",
-    type=click.Choice(["text", "json"]),
+    type=_contract.FormatChoice(["text"]),
     default="text",
     show_default=True,
-    help="Output shape.",
+    help="Output shape of the report. JSON is --json.",
 )
-def main(spec: str, page: Path, prog: str | None, fmt: str) -> None:
+@click.option(
+    "--json",
+    "as_json",
+    is_flag=True,
+    help="Print one JSON envelope {ok, data, error} instead of the text report.",
+)
+def main(spec: str, page: Path, prog: str | None, fmt: str, as_json: bool) -> None:
     """Report where a generated page no longer matches its CLI."""
+    # Failures are raised, not printed: the contract makes each one Error: line,
+    # a failed envelope under --json, and exit 2, which tells "could not run"
+    # from "the page disagrees" (1). Before 1.9.0 both exited 1.
     if not page.is_file():
-        # SystemExit with a message exits 1, the same status as a finding; the
-        # message on stderr is what tells "no such file" from "the page disagrees".
         reason = "not a regular file" if page.exists() else "no such file"
-        raise SystemExit(f"sprezzature-cli-gui-audit: {page}: {reason}")
-    try:
-        # A page in another encoding, or one this user may not read, raised a
-        # traceback here. Bytes that are not UTF-8 are replaced: the attributes
-        # the audit reads are ASCII, so a replaced byte costs no finding.
-        text = page.read_bytes().decode("utf-8", errors="replace")
-    except OSError as exc:
-        raise SystemExit(f"sprezzature-cli-gui-audit: {page}: {exc.strerror or exc}") from exc
-
-    try:
-        tree = build_tree(spec, prog=prog)
-    except GenerationError as exc:
-        # Status 1 here as well, so what tells a bad spec from a drifted page
-        # is the message on stderr: one sentence, as the generator says it.
-        raise SystemExit(f"sprezzature-cli-gui-audit: {exc}") from exc
+        raise FileNotFoundError(f"{page}: {reason}")
+    # A page in another encoding is read anyway. Bytes that are not UTF-8 are
+    # replaced: the attributes the audit reads are ASCII, so a replaced byte
+    # costs no finding.
+    text = page.read_bytes().decode("utf-8", errors="replace")
+    tree = build_tree(spec, prog=prog)
     findings = audit(tree, text)
 
-    if fmt == "json":
-        json.dump(
+    if as_json:
+        _envelope.emit(
             {
                 "findings_total": len(findings),
                 "findings": [
                     {"rule": f.rule, "subject": f.subject, "message": f.message} for f in findings
                 ],
-            },
-            sys.stdout,
-            indent=2,
-            ensure_ascii=False,
+            }
         )
-        sys.stdout.write("\n")
     else:
         for finding in findings:
             click.echo(str(finding))

@@ -25,7 +25,8 @@ from pathlib import Path
 
 import click
 
-from sprezzature_cli_gui._generate import GenerationError, build_tree, render, write
+from sprezzature_cli_gui import _contract, _envelope
+from sprezzature_cli_gui._generate import build_tree, render, write
 
 #: Shown under the options. Completion is click's, and nobody finds it by
 #: guessing.
@@ -47,6 +48,7 @@ Examples:
 
 
 @click.command(
+    cls=_contract.Command,
     context_settings={"help_option_names": ["-h", "--help"]},
     epilog=_EPILOG,
     help=(
@@ -98,7 +100,10 @@ Examples:
     "json_",
     is_flag=True,
     default=False,
-    help="Emit the walked parser as JSON instead of HTML.",
+    help=(
+        "Emit the walked parser as JSON instead of HTML: one envelope "
+        "{ok, data, error} on stdout, the bare tree in the --out file."
+    ),
 )
 def main(
     spec: str,
@@ -110,19 +115,21 @@ def main(
     json_: bool,
 ) -> None:
     """Walk SPEC and write its GUI."""
-    try:
-        tree = build_tree(spec, from_help=from_help, prog=prog)
-        output = render(tree, as_json=json_, title=title, offline=offline)
-        written = write(output, out)
-    except GenerationError as exc:
-        # One sentence and stop. The four exception types the two front doors
-        # used to catch separately all mean the same thing to the person who
-        # typed the command: the spec did not work.
-        raise SystemExit(f"sprezzature-cli-gui: {exc}") from exc
+    # A GenerationError is a RuntimeError: the contract (_contract.Command)
+    # prints it as one Error: line and exits 1, with a failed envelope under
+    # --json. The four exception types the two front doors used to catch
+    # separately all mean one thing to the person who typed the command: the
+    # spec did not work.
+    tree = build_tree(spec, from_help=from_help, prog=prog)
+    output = render(tree, as_json=json_, title=title, offline=offline)
+    written = write(output, out)
 
     if written is None:
         try:
-            sys.stdout.write(output)
+            if json_:
+                _envelope.emit(tree)
+            else:
+                sys.stdout.write(output)
             sys.stdout.flush()
         except BrokenPipeError:
             # ``sprezzature-cli-gui spec | head`` closes the pipe early; that

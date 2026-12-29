@@ -65,7 +65,7 @@ sprezzature-cli-gui --from-help "mytool" --out gui.html
 | `--title TEXT` | Le `<title>` de la page. Par défaut, le nom du programme. |
 | `--prog TEXT` | Remplacer le nom du programme dans la page et dans la ligne construite. Le nom que donne un groupe Click ou une application Typer (un nom de fonction, ou `cli` pour une application Typer à plusieurs commandes) est rarement celui de la commande installée. |
 | `--offline` | Compiler avec le Tailwind le plus récent déjà en cache, sans demander à `cdn.tailwindcss.com` quelle version est courante. Un cache vide sort avec le code 1. |
-| `--json` | Imprimer l'arbre du parseur en JSON (*JavaScript Object Notation*, un format texte où les programmes rangent des données en champs nommés, comme {"nom": "Ada"}) plutôt que le HTML. |
+| `--json` | Imprimer l'arbre du parseur en JSON (*JavaScript Object Notation*, un format texte où les programmes rangent des données en champs nommés, comme {"nom": "Ada"}) plutôt que le HTML. Sur stdout, l'arbre arrive dans une enveloppe, `{"ok": true, "data": <arbre>, "error": null}` ; le fichier `--out` garde l'arbre nu. |
 | `-V`/`--version`, `-h`/`--help` | Version et aide. |
 
 Une spécification introuvable, non importable ou impossible à parcourir sort avec le code 1 et une phrase sur la sortie d'erreur. Une page impossible à compiler aussi, et la phrase dit ce qui s'est passé : un statut HTTP d'un serveur qui a répondu (`HTTP 504` et l'URL), un réseau injoignable, ou `--offline` avec un cache vide sont trois phrases différentes.
@@ -93,10 +93,10 @@ Une page produite le mois dernier peut prendre du retard sur un CLI qui a bougé
 
 ```bash
 sprezzature-cli-gui-audit mytool.cli:build_parser gui.html
-sprezzature-cli-gui-audit mytool.cli:build_parser gui.html --format json --prog mytool
+sprezzature-cli-gui-audit mytool.cli:build_parser gui.html --json --prog mytool
 ```
 
-Il sort avec 0 quand la page couvre le CLI et 1 dès qu'il y a au moins un constat. Une `PAGE` qui n'est pas un fichier sort aussi avec 1, et un message. `--prog` a le même sens que pour le générateur ; `--format` vaut `text` (par défaut) ou `json`.
+Il sort avec 0 quand la page couvre le CLI et 1 dès qu'il y a au moins un constat. Un audit qui ne peut pas tourner (une `PAGE` qui n'est pas un fichier, une spécification fautive) sort avec 2, sur une seule ligne `Error:`. `--prog` a le même sens que pour le générateur. `--json` imprime une enveloppe, `{"ok": true, "data": {...}, "error": null}`, où `ok` reste vrai quand l'audit trouve des défauts. Depuis la 1.9.0, `--format json` est refusé.
 
 ## Bibliothèque
 

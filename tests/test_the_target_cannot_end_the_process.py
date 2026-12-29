@@ -53,5 +53,5 @@ def test_the_command_line_says_one_sentence_for_an_exiting_target(tmp_path: Path
     script.write_text(_AT_IMPORT, encoding="utf-8")
     result = CliRunner().invoke(main, [f"{script}:make"])
     assert result.exit_code == 1
-    assert "sprezzature-cli-gui:" in result.output
+    assert "Error: GenerationError:" in result.output
     assert "__main__" in result.output
