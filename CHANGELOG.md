@@ -24,13 +24,12 @@ envelope, `{"ok": true, "data": <result>, "error": null}`, asked for with
 
 ### Added
 
-- The envelope comes from `os_helper.envelope`, shared by the whole suite
-  since os-helper 4.4.0, now a declared dependency at that floor.
+- The envelope is `os_helper.envelope`, which the whole suite shares since
+  os-helper 4.4.0, now a declared dependency at that floor.
   `sprezzature_cli_gui/_contract.py` gives a command that is not a group the
   same rules through the public `envelope.fail`. Its `FormatChoice` refuses
-  `--format json`. `tests/test_cli_contract.py` guards the contract; one of its
-  tests checks that importing the command line loads neither `requests` nor
-  `yaml`.
+  `--format json`. `tests/test_cli_contract.py` guards the contract. One of its tests imports
+  the command line and checks that `requests` and `yaml` stay unloaded.
 - Floors only, never a ceiling (suite rule, 2026-12-29). The cap on mypy is
   gone from `requirements-dev.txt`. `mcp<2.0` stays, measured that day:
   fastapi-mcp 0.4.0 crashes on mcp 2.4.1, which also pulls cryptography 51,
