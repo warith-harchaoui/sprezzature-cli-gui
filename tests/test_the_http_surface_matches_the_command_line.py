@@ -19,6 +19,7 @@ Author
 
 from __future__ import annotations
 
+import json
 from typing import Any
 
 import pytest
@@ -68,6 +69,16 @@ def test_an_oversized_page_is_refused() -> None:
     """413, before any regular expression runs over it."""
     page = "x" * (api.MAX_PAGE_BYTES + 1)
     assert client.post("/v1/audit", json={"schema": _tree(), "page": page}).status_code == 413
+
+
+def test_a_lone_surrogate_in_the_page_is_audited_not_a_500() -> None:
+    """Valid JSON that UTF-8 cannot encode: the size check used to raise on it."""
+    body = json.dumps({"schema": _tree(), "page": "<html>SURROGATE</html>"})
+    body = body.replace("SURROGATE", "\\ud800")
+    response = client.post(
+        "/v1/audit", content=body.encode(), headers={"Content-Type": "application/json"}
+    )
+    assert response.status_code == 200, response.text[:200]
 
 
 def test_the_render_route_takes_every_option_of_the_command_line() -> None:

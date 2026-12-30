@@ -305,7 +305,9 @@ def audit_gui(request: AuditRequest) -> dict:
     """
     from sprezzature_cli_gui.audit import audit as run_audit
 
-    if len(request.page.encode("utf-8")) > MAX_PAGE_BYTES:
+    # A lone surrogate is valid JSON that strict UTF-8 refuses to encode; the
+    # size is measured all the same, and the audit only reads text.
+    if len(request.page.encode("utf-8", "surrogatepass")) > MAX_PAGE_BYTES:
         raise HTTPException(status_code=413, detail=f"page is larger than {MAX_PAGE_BYTES} bytes")
     try:
         check_tree(request.schema_)
