@@ -55,6 +55,8 @@ Author
 from __future__ import annotations
 
 import argparse
+import json
+import threading
 from typing import Any
 
 try:
@@ -79,6 +81,17 @@ from .tailwind import TailwindUnavailable
 #: audit runs regular expressions over the whole text, so an unbounded page
 #: is an unbounded amount of work for one request.
 MAX_PAGE_BYTES: int = 5_000_000
+
+#: The largest tree ``/v1/render`` takes, measured as its JSON. The example
+#: tree is under 2 kB; a real CLI with every flag described stays far below
+#: this. The renderer and the Tailwind compiler both read every byte of it.
+MAX_TREE_BYTES: int = 1_000_000
+
+#: How many Tailwind compiles the HTTP surface runs at once. Each one is a
+#: subprocess; the route is unauthenticated, so the server sets the pace.
+MAX_CONCURRENT_COMPILES: int = 2
+
+_COMPILE_SLOTS = threading.BoundedSemaphore(MAX_CONCURRENT_COMPILES)
 
 app = FastAPI(
     title="sprezzature CLI-GUI API",
@@ -113,10 +126,12 @@ class RenderRequest(BaseModel):
         ),
     )
     offline: bool = Field(
-        default=False,
+        default=True,
         description=(
             "Compile with the newest Tailwind cached on the server, without asking "
-            "the CDN which release is current, as the command line's --offline does."
+            "the CDN which release is current, as the command line's --offline does. "
+            "Always true over HTTP: false is refused with 400, since it would let "
+            "any caller make the server download a Tailwind CLI."
         ),
     )
 
@@ -221,12 +236,26 @@ def render(request: RenderRequest) -> HTMLResponse:
     Raises
     ------
     fastapi.HTTPException
-        400 when the tree is missing the keys the renderer needs, or holds
-        an action or a sub-command the renderer cannot read. Rendering
-        a malformed tree would produce a plausible-looking but wrong form,
-        which is worse than refusing. 503 when the server can neither
-        download nor find in its cache a Tailwind CLI to compile the page with.
+        413 when the tree is over :data:`MAX_TREE_BYTES` as JSON. 400 when
+        ``offline`` is false, when the tree is missing the keys the renderer
+        needs, or when it holds an action or a sub-command the renderer cannot
+        read. Rendering a malformed tree would produce a plausible-looking but
+        wrong form, which is worse than refusing. 503 when the server finds no
+        Tailwind CLI in its cache to compile the page with.
     """
+    size = len(json.dumps(request.tree))
+    if size > MAX_TREE_BYTES:
+        raise HTTPException(
+            status_code=413,
+            detail=f"schema tree is {size} bytes as JSON; the limit is {MAX_TREE_BYTES}. "
+            "Run sprezzature-cli-gui on your parser instead.",
+        )
+    if not request.offline:
+        raise HTTPException(
+            status_code=400,
+            detail="offline must stay true over HTTP: the server compiles with the "
+            "Tailwind it has cached and never downloads one for a request.",
+        )
     missing = [k for k in ("prog", "actions") if k not in request.tree]
     if missing:
         raise HTTPException(
@@ -242,7 +271,9 @@ def render(request: RenderRequest) -> HTMLResponse:
         ) from exc
     tree = request.tree if request.prog is None else {**request.tree, "prog": request.prog}
     try:
-        return HTMLResponse(render_html(tree, title=request.title, offline=request.offline))
+        with _COMPILE_SLOTS:  # a few Tailwind subprocesses at a time, whatever the load
+            page = render_html(tree, title=request.title, offline=True)
+        return HTMLResponse(page)
     except TailwindUnavailable as exc:
         raise HTTPException(status_code=503, detail=str(exc)) from exc
     except (KeyError, TypeError, AttributeError) as exc:
