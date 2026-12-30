@@ -1,5 +1,17 @@
 # Changelog
 
+## [Unreleased]
+
+### Changed
+
+- The Tailwind CLI is downloaded by `os_helper.download_file`: a dropped
+  connection resumes, a transient failure is retried with jitter, the
+  release's sha256 is checked before the binary lands in the cache. A cached
+  binary without its exec bit gets it back.
+- `os_helper.http_request` reads the CDN and `sha256sums.txt`;
+  `os_helper.system` runs the compiler and `--from-help`. The floor rises to
+  `os-helper>=5.0.0`.
+
 ## [1.9.0] — 2026-12-29
 
 ### Changed (breaking)

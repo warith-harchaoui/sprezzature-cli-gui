@@ -20,7 +20,10 @@ Which release
 
 Where the CLI comes from
     Tailwind's GitHub release of that version, one binary per platform
-    (about 45 MB), downloaded once into the cache.
+    (about 45 MB), downloaded once into the cache by
+    :func:`os_helper.download_file`: resumed after a dropped connection,
+    retried with jitter, checked against the release's ``sha256sums.txt``
+    before it lands.
 
 When the network is missing
     The newest release whose CLI is already cached is used. ``offline=True``
@@ -40,19 +43,18 @@ Warith HARCHAOUI <warithmetics@deraison.ai>
 
 from __future__ import annotations
 
-import hashlib
 import http.client
 import json
 import os
 import platform
 import re
 import subprocess
-import tempfile
 import urllib.error
-import urllib.request
 from collections.abc import Sequence
 from dataclasses import dataclass
 from pathlib import Path
+
+import os_helper as osh
 
 #: The Play CDN's entry point; it redirects to the current release.
 CDN = "https://cdn.tailwindcss.com"
@@ -66,8 +68,12 @@ TIMEOUT_SECONDS = 10.0
 #: How long one generation waits for the CLI download (about 45 MB).
 CLI_TIMEOUT_SECONDS = 180.0
 
-#: What a fetch can raise. ``URLError``, ``HTTPError`` and timeouts are
-#: ``OSError``; a connection dropped mid-body is an ``HTTPException`` and is not.
+#: Sent with every request, so Tailwind's servers can tell who asks.
+_HEADERS = {"User-Agent": "sprezzature-cli-gui"}
+
+#: What a fetch can raise. ``URLError``, timeouts, :class:`HttpStatus` and
+#: every ``requests`` error are ``OSError``; a connection dropped mid-body
+#: under urllib is an ``HTTPException`` and is not.
 _FETCH_ERRORS = (OSError, http.client.HTTPException)
 
 #: The sprezzature-ui semantic colour tokens the page's classes name. An
@@ -113,6 +119,53 @@ _CURRENT: dict[str, str] = {}
 
 class TailwindUnavailable(RuntimeError):
     """No CLI can be had (the message says why), or the one cached fails."""
+
+
+class HttpStatus(OSError):
+    """A server answered, with a status outside 2xx.
+
+    Parameters
+    ----------
+    url : str
+        What was asked for.
+    code : int
+        The HTTP status.
+    """
+
+    def __init__(self, url: str, code: int) -> None:
+        super().__init__(f"HTTP {code} from {url}")
+        self.url = url
+        self.code = code
+
+
+def _get(url: str, *, method: str = "GET", timeout: float = TIMEOUT_SECONDS) -> osh.HttpResponse:
+    """Ask *url* once, refusing an answer outside 2xx.
+
+    Raises
+    ------
+    HttpStatus
+        When the server answers with an error status.
+    OSError
+        When no answer came.
+    """
+    answer = osh.http_request(url, method=method, headers=_HEADERS, timeout=timeout)
+    if not answer.ok:
+        raise HttpStatus(url, answer.status)
+    return answer
+
+
+def _status(exc: Exception) -> int | None:
+    """The HTTP status a fetch error carries, if a server answered.
+
+    :class:`HttpStatus` comes from :func:`_get`; an ``HTTPError`` from
+    ``requests`` (raised by :func:`os_helper.download_file`) carries it on
+    its ``response``.
+    """
+    if isinstance(exc, HttpStatus):
+        return exc.code
+    response = getattr(exc, "response", None)
+    code = getattr(response, "status_code", None)
+    return code if isinstance(code, int) else None
 
 
 @dataclass(frozen=True)
@@ -181,16 +234,28 @@ def _why(url: str, exc: Exception) -> str:
     str
         A clause naming the URL and the cause, with the advice that fits it.
     """
-    if isinstance(exc, urllib.error.HTTPError):
-        answer = f"{url} answered HTTP {exc.code} ({exc.reason})"
-        if exc.code >= 500:
+    code = _status(exc)
+    if code is not None:
+        answer = f"{url} answered HTTP {code}"
+        if code >= 500:
             return f"{answer}: that server is failing, not your connection, so try again later"
         return answer
-    if isinstance(exc, urllib.error.URLError):
-        return f"{url} could not be reached ({exc.reason}); run once with a network connection"
-    if isinstance(exc, TimeoutError):
+    if isinstance(exc, urllib.error.URLError) or _is_a(exc, "ConnectionError"):
+        reason = getattr(exc, "reason", exc)
+        return f"{url} could not be reached ({reason}); run once with a network connection"
+    if isinstance(exc, TimeoutError) or _is_a(exc, "Timeout"):
         return f"{url} did not answer in time; run once with a working network connection"
     return f"fetching {url} failed ({exc!r})"
+
+
+def _is_a(exc: Exception, name: str) -> bool:
+    """Say whether *exc* is of a class called *name*, wherever it is defined.
+
+    ``requests`` (under :func:`os_helper.download_file`) has its own
+    ``ConnectionError`` and ``Timeout``; matching them by name keeps this
+    package from importing a library it does not declare.
+    """
+    return any(klass.__name__ == name for klass in type(exc).__mro__)
 
 
 def _version_key(version: str) -> tuple[int, ...]:
@@ -271,11 +336,7 @@ def current_version(timeout: float = TIMEOUT_SECONDS) -> str:
     """
     if "version" in _CURRENT:
         return _CURRENT["version"]
-    request = urllib.request.Request(
-        CDN, method="HEAD", headers={"User-Agent": "sprezzature-cli-gui"}
-    )
-    with urllib.request.urlopen(request, timeout=timeout) as response:  # noqa: S310
-        final = response.geturl()
+    final = _get(CDN, method="HEAD", timeout=timeout).url
     match = _VERSION.search(final)
     if match is None:
         raise OSError(f"{CDN} redirected to {final}, which names no release")
@@ -309,27 +370,38 @@ def cli(version: str, offline: bool = False) -> Path | None:
         return None
     target = cache_dir() / f"{version}-{name}"
     if target.exists():
+        # download_file renames the verified file into place, and the exec
+        # bit comes after: a crash between the two leaves a binary that
+        # cannot run, which this sets right instead of keeping forever.
+        if not os.access(target, os.X_OK):
+            target.chmod(0o755)
         return target
     if _offline(offline):
         return None
     url = f"{CLI_RELEASES}/v{version}/{name}"
-    request = urllib.request.Request(url, headers={"User-Agent": "sprezzature-cli-gui"})
-    partial = target.with_name(target.name + ".part")
     try:
-        with urllib.request.urlopen(request, timeout=CLI_TIMEOUT_SECONDS) as response:  # noqa: S310
-            payload = response.read()
         expected = _published_sha256(version, name)
     except _FETCH_ERRORS as exc:
-        raise TailwindUnavailable(_why(url, exc)) from exc
-    actual = hashlib.sha256(payload).hexdigest()
-    if actual != expected:
+        raise TailwindUnavailable(_why(f"{CLI_RELEASES}/v{version}/sha256sums.txt", exc)) from exc
+    try:
+        # sha256= checks the finished sidecar before it is renamed onto
+        # target, so a truncated or substituted binary never lands there.
+        osh.download_file(
+            url,
+            str(target),
+            sha256=expected,
+            check_url=False,
+            progress=False,
+            overwrite=True,
+        )
+    except ValueError as exc:
         raise TailwindUnavailable(
             f"{url} does not match the sha256 its release publishes "
-            f"({actual[:12]}… against {expected[:12]}…); it was not run"
-        )
-    partial.write_bytes(payload)
-    partial.chmod(0o755)
-    partial.replace(target)
+            f"({expected[:12]}…); it was not run"
+        ) from exc
+    except _FETCH_ERRORS as exc:
+        raise TailwindUnavailable(_why(url, exc)) from exc
+    target.chmod(0o755)
     return target
 
 
@@ -346,9 +418,7 @@ def _published_sha256(version: str, name: str) -> str:
         When the file cannot be fetched or does not list ``name``.
     """
     url = f"{CLI_RELEASES}/v{version}/sha256sums.txt"
-    request = urllib.request.Request(url, headers={"User-Agent": "sprezzature-cli-gui"})
-    with urllib.request.urlopen(request, timeout=TIMEOUT_SECONDS) as response:  # noqa: S310
-        listing = response.read(1 << 16).decode("ascii", "replace")
+    listing = _get(url).body[: 1 << 16].decode("ascii", "replace")
     for line in listing.splitlines():
         parts = line.split()
         if len(parts) == 2 and parts[1].lstrip("*./") == name:
@@ -424,7 +494,7 @@ def stylesheet(texts: Sequence[str], offline: bool = False) -> Stylesheet:
         When no CLI can be had, or the CLI fails.
     """
     version, executable = _resolve(offline)
-    with tempfile.TemporaryDirectory() as tmp:
+    with osh.temporary_folder() as tmp:
         folder = Path(tmp)
         for i, text in enumerate(texts):
             (folder / f"content-{i}.html").write_text(text, encoding="utf-8")
@@ -442,7 +512,7 @@ def stylesheet(texts: Sequence[str], offline: bool = False) -> Stylesheet:
         )
         out = folder / "out.css"
         try:
-            done = subprocess.run(
+            done = osh.system(
                 [
                     str(executable),
                     "--config",
@@ -453,12 +523,11 @@ def stylesheet(texts: Sequence[str], offline: bool = False) -> Stylesheet:
                     str(out),
                     "--minify",
                 ],
-                capture_output=True,
-                text=True,
+                check_exitcode=False,
                 timeout=120,
             )
         except (OSError, subprocess.TimeoutExpired) as exc:
             raise TailwindUnavailable(f"Tailwind {version} CLI failed: {exc}") from exc
-        if done.returncode != 0 or not out.exists():
-            raise TailwindUnavailable(f"Tailwind {version} CLI failed: {done.stderr.strip()}")
+        if done["code"] != 0 or not out.exists():
+            raise TailwindUnavailable(f"Tailwind {version} CLI failed: {done['err'].strip()}")
         return Stylesheet(version, out.read_text(encoding="utf-8").strip())

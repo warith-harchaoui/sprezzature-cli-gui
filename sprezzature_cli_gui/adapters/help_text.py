@@ -116,8 +116,9 @@ def _run_help(cmdline: str) -> str:
     Parameters
     ----------
     cmdline : str
-        The command to introspect, as a shell string. Split on
-        whitespace; we never invoke the shell itself to keep
+        The command to introspect, as a shell string. Split by
+        :func:`os_helper.split_command` (POSIX rules on Unix, the C
+        runtime's on Windows); no shell ever runs, which keeps the
         injection surface narrow.
 
     Returns
@@ -135,11 +136,12 @@ def _run_help(cmdline: str) -> str:
         ``--help`` does not return within :data:`HELP_TIMEOUT_S` seconds.
         One type, because that is what ``--from-help`` reports as one sentence.
     """
-    import shlex
     import subprocess as sp
 
+    import os_helper as osh
+
     try:
-        words: list[str] = shlex.split(cmdline)
+        words: list[str] = osh.split_command(cmdline)
     except ValueError as exc:
         raise OSError(f"cannot split {cmdline!r} into a command: {exc}") from exc
     if not words:
@@ -148,26 +150,17 @@ def _run_help(cmdline: str) -> str:
         raise OSError("no command to run: the spec is empty")
     parts: list[str] = words + ["--help"]
     try:
-        proc = sp.run(
-            parts,
-            capture_output=True,
-            text=True,
-            # Help text in Latin-1 or any other non-UTF-8 encoding raised
-            # UnicodeDecodeError from inside subprocess, a traceback rather
-            # than a page. A replaced byte costs one glyph in a help line.
-            errors="replace",
-            # A tool that reads its standard input would otherwise wait on the
-            # terminal until the timeout.
-            stdin=sp.DEVNULL,
-            timeout=HELP_TIMEOUT_S,
-            check=False,
-        )
+        # osh.system decodes with errors="replace": help text in Latin-1
+        # costs one glyph per byte, never a UnicodeDecodeError traceback.
+        # It also hands the child an empty stdin, so a tool that reads its
+        # standard input cannot wait on the terminal until the timeout.
+        proc = osh.system(parts, check_exitcode=False, timeout=HELP_TIMEOUT_S)
     except sp.TimeoutExpired as exc:
         raise OSError(f"'{cmdline} --help' did not answer in {HELP_TIMEOUT_S:g} s") from exc
     # Many CLIs exit non-zero on ``--help`` (notably tools that
     # treat help as "no real command was named"). Trust the output,
     # not the exit code.
-    return proc.stdout + ("\n" + proc.stderr if proc.stderr else "")
+    return proc["out"] + ("\n" + proc["err"] if proc["err"] else "")
 
 
 def _usage_synopsis(help_text: str, usage_match: re.Match[str]) -> str:

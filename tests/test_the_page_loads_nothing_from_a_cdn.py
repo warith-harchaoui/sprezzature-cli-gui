@@ -15,16 +15,17 @@ Warith HARCHAOUI <warithmetics@deraison.ai>
 
 from __future__ import annotations
 
-import http.client
-import io
+import hashlib
 import json
 import re
+import sys
 import urllib.error
-from email.message import Message
 from pathlib import Path
 from typing import Any
 
+import os_helper as osh
 import pytest
+import requests
 
 from sprezzature_cli_gui import render_html
 from sprezzature_cli_gui import tailwind as tw
@@ -50,33 +51,6 @@ TREE: dict[str, Any] = {
 }
 
 
-class _FakeResponse(io.BytesIO):
-    """What ``urlopen`` returns: a body plus the URL after redirects."""
-
-    def __init__(self, url: str, body: bytes = b"") -> None:
-        """Hold the final URL and the body.
-
-        Parameters
-        ----------
-        url : str
-            The URL the redirects ended on.
-        body : bytes, optional
-            The body.
-        """
-        super().__init__(body)
-        self._url = url
-
-    def geturl(self) -> str:
-        """Return the URL the redirects ended on.
-
-        Returns
-        -------
-        str
-            The final URL.
-        """
-        return self._url
-
-
 @pytest.fixture
 def cache(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> Path:
     """An empty cache, the network allowed, the per-process memo cleared.
@@ -99,26 +73,14 @@ def cache(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> Path:
     return tmp_path
 
 
-def _gateway_timeout(url: str) -> urllib.error.HTTPError:
-    """Build the error urllib raises when GitHub or the CDN answers 504.
-
-    Parameters
-    ----------
-    url : str
-        The URL that was asked for.
-
-    Returns
-    -------
-    urllib.error.HTTPError
-        A 504.
-    """
-    return urllib.error.HTTPError(url, 504, "Gateway Timeout", Message(), None)
+#: A failure that is an answer: the server replied 504.
+GATEWAY_TIMEOUT = 504
 
 
 def _network(
     monkeypatch: pytest.MonkeyPatch,
     version: str | None,
-    failure: tuple[str, Exception] | None = None,
+    failure: tuple[str, int | Exception] | None = None,
     published_sha256: str | None = None,
 ) -> list[str]:
     """Fake the CDN (naming *version*) and the CLI download; record requests.
@@ -126,11 +88,12 @@ def _network(
     Parameters
     ----------
     monkeypatch : pytest.MonkeyPatch
-        Replaces ``urlopen``.
+        Replaces ``osh.http_request`` and ``osh.download_file``.
     version : str or None
         The release the CDN names; None makes every request fail.
-    failure : tuple of (str, Exception), optional
-        Raise this exception for URLs containing this text.
+    failure : tuple of (str, int or Exception), optional
+        For URLs containing this text, answer this status or raise this
+        exception.
     published_sha256 : str, optional
         The checksum the release lists; by default the stand-in's own.
 
@@ -140,44 +103,43 @@ def _network(
         The URLs requested, filled as the code runs.
     """
     calls: list[str] = []
+    binary = f"#!{sys.executable}\n{STAND_IN_CLI}".encode()
 
-    def urlopen(request: Any, timeout: float) -> _FakeResponse:
-        """Answer as cdn.tailwindcss.com and GitHub do.
-
-        Parameters
-        ----------
-        request : urllib.request.Request
-            The request.
-        timeout : float
-            Ignored.
-
-        Returns
-        -------
-        _FakeResponse
-            The redirect target, or the CLI.
-
-        Raises
-        ------
-        urllib.error.URLError
-            When *version* is None.
-        """
-        calls.append(request.full_url)
+    def answer(url: str) -> int | None:
+        """Record *url*; raise or return the failure it is set up for."""
+        calls.append(url)
         if version is None:
             raise urllib.error.URLError("no network")
-        if failure is not None and failure[0] in request.full_url:
-            raise failure[1]
-        if request.full_url == tw.CDN:
-            return _FakeResponse(f"{tw.CDN}/{version}")
-        import hashlib
-        import sys
+        if failure is not None and failure[0] in url:
+            if isinstance(failure[1], Exception):
+                raise failure[1]
+            return failure[1]
+        return None
 
-        binary = f"#!{sys.executable}\n{STAND_IN_CLI}".encode()
-        if request.full_url.endswith("/sha256sums.txt"):
-            digest = published_sha256 or hashlib.sha256(binary).hexdigest()
-            return _FakeResponse(request.full_url, f"{digest}  ./{tw.cli_name()}\n".encode())
-        return _FakeResponse(request.full_url, binary)
+    def http_request(url: str, **kwargs: Any) -> osh.HttpResponse:
+        """Answer as cdn.tailwindcss.com and GitHub do."""
+        status = answer(url)
+        if status is not None:
+            return osh.HttpResponse(status, b"", url=url)
+        if url == tw.CDN:
+            return osh.HttpResponse(200, b"", url=f"{tw.CDN}/{version}")
+        digest = published_sha256 or hashlib.sha256(binary).hexdigest()
+        return osh.HttpResponse(200, f"{digest}  ./{tw.cli_name()}\n".encode(), url=url)
 
-    monkeypatch.setattr(tw.urllib.request, "urlopen", urlopen)
+    def download_file(url: str, file_path: str, **kwargs: Any) -> dict[str, object]:
+        """Keep download_file's contract: only verified bytes reach *file_path*."""
+        status = answer(url)
+        if status is not None:
+            response = requests.Response()
+            response.status_code = status
+            raise requests.HTTPError(f"{status} Server Error", response=response)
+        if hashlib.sha256(binary).hexdigest() != kwargs["sha256"]:
+            raise ValueError("sha256 mismatch")
+        Path(file_path).write_bytes(binary)
+        return {"path": file_path, "bytes": len(binary), "resumed": False}
+
+    monkeypatch.setattr(tw.osh, "http_request", http_request)
+    monkeypatch.setattr(tw.osh, "download_file", download_file)
     return calls
 
 
@@ -240,8 +202,8 @@ def test_the_current_release_is_downloaded_once_and_used(
     assert calls[0] == tw.CDN
     downloads = [c for c in calls if c.startswith(tw.CLI_RELEASES)]
     assert downloads == [
-        f"{tw.CLI_RELEASES}/v3.9.2/{tw.cli_name()}",
         f"{tw.CLI_RELEASES}/v3.9.2/sha256sums.txt",
+        f"{tw.CLI_RELEASES}/v3.9.2/{tw.cli_name()}",
     ]
     assert (cache / "tailwind" / f"3.9.2-{tw.cli_name()}").exists()
 
@@ -320,7 +282,7 @@ def test_no_network_and_an_empty_cache_says_what_to_do(
     assert tw.CDN in str(caught.value)
 
 
-@pytest.mark.parametrize("where", ["releases/download", "cdn.tailwindcss.com"])
+@pytest.mark.parametrize("where", ["releases/download", "tailwindcss-", "cdn.tailwindcss.com"])
 def test_a_504_is_reported_as_a_504_and_not_as_no_network(
     cache: Path, monkeypatch: pytest.MonkeyPatch, where: str
 ) -> None:
@@ -335,7 +297,7 @@ def test_a_504_is_reported_as_a_504_and_not_as_no_network(
     where : str
         Which of the two requests answers 504.
     """
-    _network(monkeypatch, "3.9.2", failure=(where, _gateway_timeout(where)))
+    _network(monkeypatch, "3.9.2", failure=(where, GATEWAY_TIMEOUT))
     with pytest.raises(TailwindUnavailable) as caught:
         tw.stylesheet(["<p class='a'></p>"])
     message = str(caught.value)
@@ -347,7 +309,7 @@ def test_a_504_is_reported_as_a_504_and_not_as_no_network(
 def test_a_download_cut_off_midway_is_reported_too(
     cache: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
-    """A dropped connection is no ``OSError``; it must not escape as a traceback.
+    """A dropped connection must not escape as a traceback.
 
     Parameters
     ----------
@@ -356,11 +318,32 @@ def test_a_download_cut_off_midway_is_reported_too(
     monkeypatch : pytest.MonkeyPatch
         Fakes the network.
     """
-    dropped = http.client.IncompleteRead(b"partial", 40_000_000)
-    _network(monkeypatch, "3.9.2", failure=("releases/download", dropped))
+    dropped = requests.exceptions.ChunkedEncodingError("Connection broken: IncompleteRead")
+    _network(monkeypatch, "3.9.2", failure=("tailwindcss-", dropped))
     with pytest.raises(TailwindUnavailable, match="releases/download"):
         tw.stylesheet(["<p class='a'></p>"])
     assert tw.cached_versions() == []
+
+
+def test_a_cached_cli_that_lost_its_exec_bit_runs_again(
+    cache: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """The exec bit is set after the verified rename; a crash between the two
+    leaves a cached binary that cannot run, and the cache hit sets it right.
+
+    Parameters
+    ----------
+    cache : pathlib.Path
+        Fixture: an empty cache.
+    monkeypatch : pytest.MonkeyPatch
+        Fakes the network, to see whether it is asked.
+    """
+    target = install_stand_in(cache, "3.4.17")
+    target.chmod(0o644)
+    calls = _network(monkeypatch, "9.9.9")
+    assert tw.cli("3.4.17", offline=True) == target
+    assert tw.os.access(target, tw.os.X_OK)
+    assert calls == []
 
 
 def test_a_504_with_something_cached_still_compiles(
@@ -376,7 +359,7 @@ def test_a_504_with_something_cached_still_compiles(
         Fakes the network.
     """
     install_stand_in(cache, "3.4.1")
-    failure = ("releases/download", _gateway_timeout("releases/download"))
+    failure = ("releases/download", GATEWAY_TIMEOUT)
     _network(monkeypatch, "3.9.2", failure=failure)
     assert tw.stylesheet(["<p class='a'></p>"]).version == "3.4.1"
 

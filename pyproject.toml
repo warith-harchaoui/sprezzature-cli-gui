@@ -49,8 +49,11 @@ dependencies = [
     "mcp<2.0",
     "typer>=0.12",
     # The command line takes its envelope `{ok, data, error}` from
-    # `os_helper.envelope` since lot 7, which first ships in 4.4.0.
-    "os-helper>=4.4.0",
+    # `os_helper.envelope` (4.4.0). The floor is 5.0.0 since 2026-12-30:
+    # `tailwind.py` fetches through `os_helper.http_request`, and the
+    # compiler and `--from-help` run through `os_helper.system` with an argv
+    # list and `timeout=`, all first shipped there.
+    "os-helper>=5.0.0",
 ]
 
 [project.optional-dependencies]
