@@ -33,6 +33,7 @@ Author
 from __future__ import annotations
 
 import re
+import sys
 from pathlib import Path
 from typing import Any
 
@@ -623,6 +624,7 @@ def walk_from_help(
                 commands_raw.append((name, ""))
 
     sub_commands: dict[str, dict[str, Any]] = {}
+    skipped: list[str] = []
     if _depth < _max_depth:
         for name, _ in commands_raw:
             try:
@@ -631,12 +633,17 @@ def walk_from_help(
                     _depth=_depth + 1,
                     _max_depth=_max_depth,
                 )
-            except (FileNotFoundError, OSError):
-                # The sub-command exists in the help text but cannot
-                # be invoked. Skip rather than abort the whole walk.
-                continue
-            except Exception:  # noqa: BLE001 (best-effort)
-                continue
+            except OSError as exc:
+                # The sub-command exists in the help text but cannot be
+                # invoked. Skip rather than abort the whole walk, and say so:
+                # a section missing from the page is otherwise invisible.
+                skipped.append(f"{name} ({exc})")
+    if skipped:
+        print(
+            f"warning: '{cmdline} <sub-command> --help' failed, left out of the page: "
+            + "; ".join(skipped),
+            file=sys.stderr,
+        )
 
     return {
         "prog": _extract_prog(cmdline, help_text),

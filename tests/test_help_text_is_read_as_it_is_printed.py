@@ -93,3 +93,43 @@ def test_help_in_another_encoding_is_read_not_raised(tmp_path: Path) -> None:
     )
     tree = walk_from_help(f"{shlex.quote(sys.executable)} {shlex.quote(str(script))}")
     assert [a["dest"] for a in tree["actions"]] == ["caf�"]
+
+
+_TWO_COMMANDS = """\
+Usage: tool [OPTIONS] COMMAND
+
+Commands:
+  good  Works.
+  bad   Fails on --help.
+"""
+
+
+def _help_where(failure: BaseException) -> object:
+    """A ``_run_help`` stand-in: ``tool bad --help`` raises ``failure``."""
+
+    def run(cmdline: str) -> str:
+        if cmdline == "tool":
+            return _TWO_COMMANDS
+        if cmdline == "tool bad":
+            raise failure
+        return "Usage: tool good\n"
+
+    return run
+
+
+def test_a_sub_command_whose_help_fails_is_named_on_stderr(
+    monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
+) -> None:
+    """It used to vanish from the page with no word said."""
+    monkeypatch.setattr(help_text, "_run_help", _help_where(OSError("timed out")))
+    tree = walk_from_help("tool")
+    assert list(tree["sub_commands"]) == ["good"]
+    err = capsys.readouterr().err
+    assert "bad" in err and "timed out" in err
+
+
+def test_a_bug_while_reading_a_sub_command_is_raised(monkeypatch: pytest.MonkeyPatch) -> None:
+    """Only a command that cannot run is skipped; a bug in the reader is not."""
+    monkeypatch.setattr(help_text, "_run_help", _help_where(KeyError("bug")))
+    with pytest.raises(KeyError):
+        walk_from_help("tool")
