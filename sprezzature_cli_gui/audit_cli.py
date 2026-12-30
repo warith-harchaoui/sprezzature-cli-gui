@@ -77,6 +77,8 @@ class _Audit(_contract.Command):
 )
 def main(spec: str, page: Path, prog: str | None, fmt: str, as_json: bool) -> None:
     """Report where a generated page no longer matches its CLI."""
+    # `fmt` is read by nobody on purpose: FormatChoice only lets "text" through,
+    # so the option exists to refuse --format json with the flag that replaced it.
     # Failures are raised, not printed: the contract makes each one Error: line,
     # a failed envelope under --json, and exit 2, which tells "could not run"
     # from "the page disagrees" (1). Before 1.9.0 both exited 1.
