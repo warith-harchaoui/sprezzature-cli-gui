@@ -63,6 +63,14 @@ def test_a_bad_spec_is_a_failed_envelope_and_one_line() -> None:
     assert result.stderr.startswith("Error: GenerationError: ")
 
 
+@pytest.mark.parametrize("tool", [generator.main, audit_cli.main])
+def test_a_usage_error_under_json_prints_the_failed_envelope(tool: click.Command) -> None:
+    """A mistyped option left stdout empty: the caller parsed nothing."""
+    result = _runner().invoke(tool, ["--nope", "--json"])
+    assert result.exit_code == 2 and "--nope" in result.stderr
+    assert json.loads(result.stdout)["error"]["type"] == "NoSuchOption"
+
+
 def test_a_missing_page_makes_the_audit_exit_two(tmp_path: Path) -> None:
     page = tmp_path / "missing.html"
     result = _runner().invoke(audit_cli.main, [SPEC, str(page), "--json"])

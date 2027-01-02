@@ -96,7 +96,9 @@ sprezzature-cli-gui --from-help "mytool" --out gui.html
 `SPEC` is `module:factory` or `path/to/file.py:factory`. The name after the colon is a
 zero-argument function that returns an `argparse.ArgumentParser`, a `click.Command` or
 a `typer.Typer`. It can also name such an object directly: the loader then uses it as
-is and never calls it, because calling a Click command or a Typer app runs it.
+is and never calls it, because calling a Click command or a Typer app runs it. A dotted
+module is looked for in the current directory too, so `mypkg.cli:app` works from the
+folder that holds `mypkg/`.
 
 | Option | Effect |
 |---|---|
@@ -269,7 +271,11 @@ still be read as a skill.
 - Options hidden by their author (argparse `help=SUPPRESS`, Click `hidden=True`) are
   left out, and a sub-command with aliases appears once, under its own name.
 - A `<pre id="cli-out">` block where the built line appears, with conservative shell
-  quoting. It is a live region, so a screen reader announces the line.
+  quoting. It is a live region, so a screen reader announces the line. With
+  `translate="no"`, a browser that translates the page leaves the command alone. Within a
+  form, an option with several values (`--files a b`) is written after the positional
+  arguments; argparse would otherwise take them for more values. On a parent form, such an
+  option still comes before the sub-command's name, which argparse swallows.
 
 Each field has a unique id and a label; a required field says so to assistive
 technology (`aria-required` and a hidden "(required)"), and its help is tied to it

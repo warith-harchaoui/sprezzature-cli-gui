@@ -404,3 +404,23 @@ def test_a_group_option_lands_before_its_sub_command(tmp_path: Path) -> None:
     assert argv == ["tool", "--verbose", "run", "--x", "1"]
     ctx = _group.make_context("tool", argv[1:])
     assert ctx.params == {"verbose": True}
+
+
+def test_an_option_with_several_values_does_not_swallow_the_positional(tmp_path: Path) -> None:
+    """``--columns a b in.csv`` gave the file name to ``--columns``: "input is required"."""
+    parser = argparse.ArgumentParser(prog="tool")
+    parser.add_argument("--columns", nargs="+")
+    parser.add_argument("input")
+    page = render_html(walk(parser))
+    edits = {"--columns": {"value": "a\nb"}, "input": {"value": "in.csv"}}
+    args = parser.parse_args(_build(page, 0, edits, tmp_path)[1:])
+    assert (args.columns, args.input) == (["a", "b"], "in.csv")
+
+
+def test_a_value_that_starts_with_a_dash_stays_a_value(tmp_path: Path) -> None:
+    """argparse reads ``--msg -fast`` as an option without its value."""
+    parser = argparse.ArgumentParser(prog="tool")
+    parser.add_argument("--msg")
+    page = render_html(walk(parser))
+    args = parser.parse_args(_build(page, 0, {"--msg": {"value": "-fast"}}, tmp_path)[1:])
+    assert args.msg == "-fast"

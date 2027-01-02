@@ -22,6 +22,9 @@ from sprezzature_cli_gui import _contract
 from sprezzature_cli_gui._generate import build_tree
 from sprezzature_cli_gui.audit import audit
 
+#: How much of a page is searched for a NUL: git's own test for a binary file.
+_BINARY_HEAD: int = 8000
+
 
 class _Audit(_contract.Command):
     """A yes/no check: 0 covered, 1 faults found, 2 could not run, as grep."""
@@ -87,8 +90,16 @@ def main(spec: str, page: Path, prog: str | None, fmt: str, as_json: bool) -> No
         raise FileNotFoundError(f"{page}: {reason}")
     # A page in another encoding is read anyway. Bytes that are not UTF-8 are
     # replaced: the attributes the audit reads are ASCII, so a replaced byte
-    # costs no finding.
-    text = page.read_bytes().decode("utf-8", errors="replace")
+    # costs no finding. A NUL near the start (git's own test) is the exception:
+    # a binary file or a UTF-16 page has no attribute to read, and the report
+    # said that the page had lost every option.
+    raw = page.read_bytes()
+    if b"\0" in raw[:_BINARY_HEAD]:
+        raise ValueError(
+            f"{page} is not UTF-8 text: it holds NUL bytes, as a binary file or a UTF-16 "
+            "page does. Save it as UTF-8."
+        )
+    text = raw.decode("utf-8", errors="replace")
     tree = build_tree(spec, prog=prog)
     findings = audit(tree, text)
 

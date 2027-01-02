@@ -73,8 +73,24 @@ def _action_kind(a: argparse.Action) -> str:
     return "text"
 
 
-def serialize_action(a: argparse.Action) -> dict[str, Any]:
-    """Project one :class:`argparse.Action` into a JSON-friendly dict."""
+def _printed_help(a: argparse.Action, parser: argparse.ArgumentParser | None) -> str:
+    """The option's help as ``--help`` prints it.
+
+    argparse fills ``%(default)s``, ``%(prog)s`` and ``%%`` only when it
+    prints; read raw, they reached the page and its visitor as they are.
+    """
+    if not a.help or parser is None:
+        return a.help or ""
+    try:
+        return parser._get_formatter()._expand_help(a)
+    except (KeyError, TypeError, ValueError):  # a lone "%": --help itself fails on it
+        return a.help
+
+
+def serialize_action(
+    a: argparse.Action, parser: argparse.ArgumentParser | None = None
+) -> dict[str, Any]:
+    """Project one :class:`argparse.Action` of ``parser`` into a JSON-friendly dict."""
     flags: list[str] = list(a.option_strings)
     # ``BooleanOptionalAction`` registers ``--x`` and ``--no-x`` on one action.
     # The off spelling is kept apart, so the page can build either one.
@@ -90,7 +106,7 @@ def serialize_action(a: argparse.Action) -> dict[str, Any]:
         "choices": list(a.choices) if a.choices else None,
         "required": bool(a.required),
         "default": _safe_default(a.default),
-        "help": (a.help or "").strip(),
+        "help": _printed_help(a, parser).strip(),
         "nargs": a.nargs if isinstance(a.nargs, (str, int)) else None,
         # ``append`` and ``extend`` take the flag once per value (``--tag a
         # --tag b``); the page repeats it rather than writing ``--tag 'a b'``.
@@ -141,10 +157,13 @@ def walk_parser(parser: argparse.ArgumentParser) -> dict[str, Any]:
             # ``action="version"``: version banner, not a user input.
             continue
         else:
-            actions.append(serialize_action(a))
+            actions.append(serialize_action(a, parser))
+    description: str = parser.description or ""
+    if "%(prog)" in description:  # the one case where argparse formats it
+        description = description % {"prog": parser.prog}
     return {
         "prog": parser.prog,
-        "description": (parser.description or "").strip(),
+        "description": description.strip(),
         "actions": actions,
         "sub_commands": sub_commands,
     }

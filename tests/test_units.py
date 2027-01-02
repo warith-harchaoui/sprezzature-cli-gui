@@ -16,6 +16,7 @@ reads correctly in an environment where click has been removed by hand.
 from __future__ import annotations
 
 import argparse
+import sys
 import textwrap
 from pathlib import Path
 
@@ -493,6 +494,27 @@ def test_load_parser_from_spec_file_path(tmp_path: Path) -> None:
     parser = load_parser_from_spec(f"{cli_file}:make_parser")
     assert isinstance(parser, argparse.ArgumentParser)
     assert parser.prog == "mycli"
+
+
+def test_load_parser_from_spec_reads_a_module_of_the_current_directory(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """``sprezzature-cli-gui mypkg.cli:build_parser``, typed beside ``mypkg/``.
+
+    An installed command has its own ``bin/`` on ``sys.path`` and not the
+    current directory, so every dotted spec of EXAMPLES.md failed there.
+    """
+    package = tmp_path / "spec_of_here"
+    package.mkdir()
+    (package / "__init__.py").write_text("", encoding="utf-8")
+    (package / "cli.py").write_text(
+        "import argparse\n\n\ndef build_parser():\n"
+        "    return argparse.ArgumentParser(prog='here')\n",
+        encoding="utf-8",
+    )
+    monkeypatch.chdir(tmp_path)
+    monkeypatch.setattr(sys, "path", [entry for entry in sys.path if entry])
+    assert load_parser_from_spec("spec_of_here.cli:build_parser").prog == "here"
 
 
 def test_load_parser_from_spec_accepts_an_already_built_parser(tmp_path: Path) -> None:

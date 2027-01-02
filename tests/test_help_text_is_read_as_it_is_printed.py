@@ -133,3 +133,53 @@ def test_a_bug_while_reading_a_sub_command_is_raised(monkeypatch: pytest.MonkeyP
     monkeypatch.setattr(help_text, "_run_help", _help_where(KeyError("bug")))
     with pytest.raises(KeyError):
         walk_from_help("tool")
+
+
+def test_claps_possible_values_are_a_set_of_choices(monkeypatch: pytest.MonkeyPatch) -> None:
+    """EXAMPLES.md promises a dropdown when the help line spells the choices out."""
+    text = (
+        "Usage: tool [OPTIONS]\n\nOptions:\n"
+        "  -f, --format <FORMAT>  Output [default: json] [possible values: json, yaml]\n"
+    )
+    (action,) = _walk(monkeypatch, text)["actions"]
+    assert (action["kind"], action["choices"], action["default"]) == (
+        "choice",
+        ["json", "yaml"],
+        "json",
+    )
+
+
+@pytest.mark.parametrize(
+    ("cmdline", "text", "prog"),
+    [
+        ("docker compose", "Usage:  docker compose [OPTIONS] COMMAND\n", "docker compose"),
+        ("/usr/bin/docker compose", "Usage:  docker compose [OPTIONS]\n", "docker compose"),
+        ("python3 tool.py", "usage: tool.py [-h]\n", "tool.py"),
+        ("git commit", "no usage line here\n", "git commit"),
+        ("./mytool --global-flag x", "no usage line here\n", "mytool"),
+    ],
+)
+def test_the_words_of_a_sub_command_stay_in_the_command(cmdline: str, text: str, prog: str) -> None:
+    """The page of ``docker compose`` built ``docker up``, which is another command."""
+    assert help_text._extract_prog(cmdline, text) == prog
+
+
+def test_a_manual_page_is_read_through_its_bold(tmp_path: Path) -> None:
+    """``git commit --help`` prints a man page: piped, bold is a letter, a backspace, the letter."""
+    script = tmp_path / "man.py"
+    script.write_text(
+        "def bold(s): return ''.join(c + chr(8) + c for c in s)\n"
+        "print(bold('OPTIONS') + '\\n       ' + bold('-a') + ', ' + bold('--all'))\n"
+        "print('           Everything.')\n",
+        encoding="utf-8",
+    )
+    tree = walk_from_help(f"{shlex.quote(sys.executable)} {shlex.quote(str(script))}")
+    assert [(a["flags"], a["help"]) for a in tree["actions"]] == [(["-a", "--all"], "Everything.")]
+
+
+def test_a_help_that_reads_as_nothing_says_so(
+    monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
+) -> None:
+    """A page with no field came out with exit 0 and no word said."""
+    assert _walk(monkeypatch, "Just prose.\n")["actions"] == []
+    assert "the page has no field" in capsys.readouterr().err

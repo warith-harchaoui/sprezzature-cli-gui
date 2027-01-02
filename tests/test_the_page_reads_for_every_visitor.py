@@ -69,6 +69,8 @@ def test_the_built_line_is_announced_and_scrolls_without_motion_on_request() -> 
     """A live region, and a jump instead of a glide under reduced motion."""
     page = render_html(walk(_colliding()))
     assert '<pre id="cli-out" aria-live="polite"' in page
+    # A browser that translates the page would translate the command with it.
+    assert 'aria-live="polite" translate="no"' in page
     assert "prefers-reduced-motion: reduce" in page
 
 

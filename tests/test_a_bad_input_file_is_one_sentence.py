@@ -92,3 +92,34 @@ def test_a_closed_pipe_is_not_a_traceback(tmp_path: Path) -> None:
             check=False,
         )
         assert "Traceback" not in proc.stderr and "BrokenPipe" not in proc.stderr
+
+
+@pytest.mark.parametrize(
+    "raw",
+    [b"\x89PNG\r\n\x1a\n\x00\x00\x00\rIHDR", "<html></html>".encode("utf-16-le")],
+    ids=["png", "utf-16"],
+)
+def test_a_page_that_is_not_text_is_one_sentence(tmp_path: Path, raw: bytes) -> None:
+    """Nothing in it can be read, and the report said the page had lost every option."""
+    page = tmp_path / "page.html"
+    page.write_bytes(raw)
+    done = CliRunner().invoke(audit_main, [_tool(tmp_path), str(page)])
+    assert done.exit_code == 2
+    assert done.stdout == ""
+    assert "page.html is not UTF-8 text" in done.stderr
+
+
+def test_a_port_that_is_not_a_number_is_one_sentence(tmp_path: Path) -> None:
+    """``SPREZZATURE_CLI_GUI_PORT=abc`` ended in a ``ValueError`` traceback."""
+    done = subprocess.run(
+        [sys.executable, "-m", "sprezzature_cli_gui.mcp"],
+        capture_output=True,
+        text=True,
+        env={**os.environ, "SPREZZATURE_CLI_GUI_PORT": "abc"},
+        cwd=tmp_path,
+        timeout=60,
+        check=False,
+    )
+    assert done.returncode == 2
+    assert "'abc' is not a valid integer" in done.stderr
+    assert "Traceback" not in done.stderr

@@ -457,7 +457,15 @@ const addParts = (parts, levels) => {
 };
 
 const addFields = (parts, fields) => {
-  for (const f of fields) {
+  // ``--files a b`` takes every bare word that follows it, so an option of that
+  // kind is written after the positionals of its form, never in front of one.
+  const greedy = (f) => f.multi && !f.repeat && !f.attach && f.flag.startsWith('-');
+  const end = fields.map((f) => f.flag.startsWith('-')).lastIndexOf(false) + 1;
+  const head = fields.slice(0, end);
+  const ordered = [
+    ...head.filter((f) => !greedy(f)), ...head.filter(greedy), ...fields.slice(end),
+  ];
+  for (const f of ordered) {
     if (f.checkbox) {
       if (f.off) {
         // An on/off pair: write a spelling only when it differs from the default.
@@ -486,7 +494,9 @@ const addFields = (parts, fields) => {
       for (let i = 0; i < n; i += 1) parts.push(f.flag);
       continue;
     }
-    if (f.attach) parts.push(f.flag + '=' + escape(value));
+    // ``--msg -fast`` reads as two options; ``--msg=-fast`` is one with its value.
+    const joined = f.attach || (f.flag.startsWith('--') && value.startsWith('-'));
+    if (joined) parts.push(f.flag + '=' + escape(value));
     else if (f.flag.startsWith('-')) parts.push(f.flag, escape(value));
     else parts.push(escape(value));
   }
@@ -558,7 +568,7 @@ document.querySelectorAll('[data-cli-build]').forEach((btn) => {
         f"{sub_html}\n"
         '<section class="mt-8">\n'
         '  <h2 class="text-[17px] font-bold mb-2">Built command</h2>\n'
-        '  <pre id="cli-out" aria-live="polite" class="rounded-2xl bg-surface-secondary p-4 '
+        '  <pre id="cli-out" aria-live="polite" translate="no" class="rounded-2xl bg-surface-secondary p-4 '
         "font-mono text-[13px] text-label-primary dark:bg-surface-secondary-dark "
         'dark:text-label-primary-dark overflow-x-auto">'
         "(press Build command above)</pre>\n"

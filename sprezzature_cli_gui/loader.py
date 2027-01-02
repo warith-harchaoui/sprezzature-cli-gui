@@ -28,6 +28,7 @@ from __future__ import annotations
 import argparse
 import importlib
 import importlib.util
+import os
 import sys
 from collections.abc import Iterator
 from contextlib import contextmanager
@@ -82,8 +83,7 @@ def load_parser_from_spec(spec: str) -> Any:
       module via :mod:`importlib.util`; works on any standalone
       script, no package install needed.
     * ``"dotted.module:factory"``: :func:`importlib.import_module`;
-      the module must be on ``sys.path`` (typically because the user
-      ran from the repo root).
+      the module is installed, or sits under the current directory.
 
     The name after the colon is normally a zero-argument factory
     function that *returns* the parser or command; if it instead names
@@ -140,6 +140,12 @@ def load_parser_from_spec(spec: str) -> Any:
         with _inside_the_target(f"importing {mod_path}"):
             spec_obj.loader.exec_module(mod)
     else:
+        # An installed command gets its own bin/ on sys.path, never the current
+        # directory as `python -m` does: from a project's root, `mypkg.cli:app`
+        # answered "No module named 'mypkg'".
+        here: str = os.getcwd()
+        if here not in sys.path:
+            sys.path.insert(0, here)
         with _inside_the_target(f"importing '{mod_part}'"):
             mod = importlib.import_module(mod_part)
     factory = getattr(mod, factory_name, None)

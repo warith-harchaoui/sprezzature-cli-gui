@@ -139,7 +139,9 @@ else:
     @click.option(
         "--port",
         type=int,
-        default=lambda: int(os.environ.get("SPREZZATURE_CLI_GUI_PORT", "8000")),
+        # Left as text: click converts it with the option's type, and says so in
+        # one line when SPREZZATURE_CLI_GUI_PORT is not a number.
+        default=lambda: os.environ.get("SPREZZATURE_CLI_GUI_PORT", "8000"),
         show_default="SPREZZATURE_CLI_GUI_PORT or 8000",
         help="Port to bind.",
     )

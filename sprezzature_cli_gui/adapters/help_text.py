@@ -32,6 +32,7 @@ Author
 
 from __future__ import annotations
 
+import itertools
 import re
 import sys
 from pathlib import Path
@@ -105,8 +106,14 @@ RE_REQUIRED_HINT: re.Pattern[str] = re.compile(
     r"\[required\]|\(required\)",
     re.IGNORECASE,
 )
-#: ``[mp3|ogg|flac]`` or ``{mp3,ogg,flac}``: Click vs argparse styles.
-RE_CHOICE_HINT: re.Pattern[str] = re.compile(r"\[([^\[\]]+\|[^\[\]]+)\]|\{([^{}]+,[^{}]+)\}")
+#: ``[mp3|ogg|flac]`` (Click), ``{mp3,ogg,flac}`` (argparse) or
+#: ``[possible values: mp3, ogg, flac]`` (clap).
+RE_CHOICE_HINT: re.Pattern[str] = re.compile(
+    r"\[([^\[\]]+\|[^\[\]]+)\]|\{([^{}]+,[^{}]+)\}|\[possible values:\s*([^\[\]]+)\]",
+    re.IGNORECASE,
+)
+#: Bold as ``man`` prints it through a pipe: the letter, a backspace, the letter.
+RE_OVERSTRIKE: re.Pattern[str] = re.compile(r".\x08")
 
 
 def _run_help(cmdline: str) -> str:
@@ -160,7 +167,7 @@ def _run_help(cmdline: str) -> str:
     # Many CLIs exit non-zero on ``--help`` (notably tools that
     # treat help as "no real command was named"). Trust the output,
     # not the exit code.
-    return proc["out"] + ("\n" + proc["err"] if proc["err"] else "")
+    return RE_OVERSTRIKE.sub("", proc["out"] + ("\n" + proc["err"] if proc["err"] else ""))
 
 
 def _usage_synopsis(help_text: str, usage_match: re.Match[str]) -> str:
@@ -213,15 +220,21 @@ def _extract_prog(cmdline: str, help_text: str = "") -> str:
         m = RE_USAGE_HEADER.search(help_text)
         if m:
             usage_line: str = _usage_synopsis(help_text, m)
-            first_token: str = usage_line.split()[0] if usage_line else ""
-            if first_token:
-                return first_token
+            usage_words: list[str] = usage_line.split()
+            if usage_words:
+                # ``docker compose [OPTIONS]`` read from ``docker compose``: both
+                # words start the command, and ``docker up`` is another one.
+                asked: list[str] = cmdline.split()[1:]
+                lead = 1
+                while lead <= len(asked) and usage_words[lead : lead + 1] == [asked[lead - 1]]:
+                    lead += 1
+                return " ".join(usage_words[:lead])
     import shlex
 
     parts: list[str] = shlex.split(cmdline) if cmdline else []
     # Skip leading interpreter / wrapper tokens to land on the real
     # script name when invoked as ``python3 path/to/script.py``.
-    for token in parts:
+    for index, token in enumerate(parts):
         name: str = Path(token).name
         if (
             name
@@ -242,8 +255,10 @@ def _extract_prog(cmdline: str, help_text: str = "") -> str:
             }
         ):
             # Strip a ``.py`` / ``.js`` / ``.rb`` extension so the GUI
-            # title is the conventional command name.
-            return Path(name).stem or name
+            # title is the conventional command name. The bare words behind it
+            # are sub-commands (``git commit``) and part of the command.
+            rest = itertools.takewhile(lambda word: not word.startswith("-"), parts[index + 1 :])
+            return " ".join([Path(name).stem or name, *rest])
     return parts[0] if parts else "cli"
 
 
@@ -365,7 +380,7 @@ def _parse_option_line(line: str, help_continuation: str = "") -> dict[str, Any]
     choices: list[str] | None = None
     cm = RE_CHOICE_HINT.search(flags_fragment + " " + full_help)
     if cm:
-        raw: str = cm.group(1) or cm.group(2) or ""
+        raw: str = cm.group(1) or cm.group(2) or cm.group(3) or ""
         sep: str = "|" if "|" in raw else ","
         choices = [c.strip() for c in raw.split(sep) if c.strip()]
         if choices:
@@ -635,6 +650,13 @@ def walk_from_help(
         print(
             f"warning: '{cmdline} <sub-command> --help' failed, left out of the page: "
             + "; ".join(skipped),
+            file=sys.stderr,
+        )
+
+    if _depth == 0 and not (options or positionals or sub_commands):
+        print(
+            f"warning: no option, argument or sub-command could be read in '{cmdline} --help': "
+            "the page has no field",
             file=sys.stderr,
         )
 

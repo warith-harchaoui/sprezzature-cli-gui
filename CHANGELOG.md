@@ -14,10 +14,35 @@
 
 ### Fixed
 
+- **A mistyped option answers under `--json`.** The command printed its message on
+  stderr and left stdout empty, so a caller parsing JSON got nothing. It now
+  prints the failed envelope too. The exit code stays 2.
 - **The package installs on an Intel Mac again.** `mcp` pulls `cryptography`,
   whose last wheel for macOS x86_64 is 48.0.1. Above it, the installer compiled
   Rust sources and the whole install failed. Intel Macs now stop at 48.0.1;
   every other machine takes the latest.
+- **`sprezzature-cli-gui mypkg.cli:app` finds `mypkg/` beside you.** An
+  installed command has its own `bin/` on `sys.path`, not the current directory,
+  so each dotted spec of `EXAMPLES.md` answered "No module named 'mypkg'" from
+  the project's own folder.
+- **An option with several values no longer swallows the positional after it.**
+  The page built `mytool --columns a b in.csv`, which argparse refuses ("input
+  is required"). Such an option is now written after the form's positionals.
+- **A value that starts with a dash stays a value**: `--msg=-fast` instead of
+  `--msg -fast`, which argparse reads as two options.
+- **argparse help shows as `--help` prints it.** `%(default)s`, `%(prog)s` and
+  `%%` reached the page as written.
+- **`--from-help` keeps the words of a sub-command.** The page of `docker
+  compose` built `docker up`. It now builds `docker compose up`.
+- **`--from-help` reads clap's `[possible values: json, yaml]`** as a dropdown,
+  reads a manual page (`git commit --help`) through its bold marks, warns on
+  stderr when nothing in the text could be read.
+- `sprezzature-cli-gui-audit` exits 2 on a page that is not text, such as a
+  picture or a UTF-16 file. It reported each option of the tool as lost.
+- `SPREZZATURE_CLI_GUI_PORT=abc` ended the MCP server in a traceback. The command
+  now names the bad value.
+- A browser that translates the page leaves the built command alone
+  (`translate="no"`).
 
 ## [1.9.0] — 2026-12-29
 

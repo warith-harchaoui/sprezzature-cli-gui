@@ -80,3 +80,17 @@ def test_a_flag_that_takes_no_value_is_a_checkbox() -> None:
     assert 'type="checkbox" data-cli-flag="--fast"' in page
     args = _argparse_tool().parse_args(["--fast", "--add"])
     assert (args.speed, args.items) == (9, ["x"])
+
+
+def test_help_is_shown_as_help_prints_it() -> None:
+    """``%(default)s`` and ``%%`` are argparse's own marks, filled when it prints."""
+    parser = argparse.ArgumentParser(prog="tool", description="%(prog)s keeps 100%% of it")
+    parser.add_argument("--mode", default="fast", help="Mode of %(prog)s (default: %(default)s), 50%%")
+    # Set afterwards: Python 3.14 refuses a stray "%" as soon as it is declared.
+    parser.add_argument("--odd").help = "at most 50%"
+    tree = walk(parser)
+    assert tree["description"] == "tool keeps 100% of it"
+    assert [a["help"] for a in tree["actions"]] == [
+        "Mode of tool (default: fast), 50%",
+        "at most 50%",
+    ]
